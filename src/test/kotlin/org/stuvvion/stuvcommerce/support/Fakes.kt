@@ -1,0 +1,97 @@
+package org.stuvvion.stuvcommerce.support
+
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.UUID
+import org.stuvvion.stuvcommerce.orders.api.OrderSummary
+import org.stuvvion.stuvcommerce.orders.api.OrdersApi
+import org.stuvvion.stuvcommerce.orders.api.PricedLine
+import org.stuvvion.stuvcommerce.outbox.api.OutboxApi
+import org.stuvvion.stuvcommerce.saga.application.port.output.SagaRepository
+import org.stuvvion.stuvcommerce.saga.application.port.output.SagaStepHandler
+import org.stuvvion.stuvcommerce.saga.application.port.output.StepLogEntry
+import org.stuvvion.stuvcommerce.saga.domain.model.SagaAddress
+import org.stuvvion.stuvcommerce.saga.domain.model.SagaLine
+import org.stuvvion.stuvcommerce.saga.domain.model.SagaState
+import org.stuvvion.stuvcommerce.saga.domain.model.SagaStatus
+import org.stuvvion.stuvcommerce.saga.domain.model.SagaStep
+import org.stuvvion.stuvcommerce.saga.domain.model.StepResult
+import org.stuvvion.stuvcommerce.shared.application.port.output.TransactionRunner
+
+class MutableClock(private var now: Instant = Instant.parse("2026-11-25T10:00:00Z")) : Clock() {
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId?): Clock = this
+    override fun instant(): Instant = now
+    fun advance(d: Duration) { now = now.plus(d) }
+}
+
+class ImmediateTx : TransactionRunner { override suspend fun <T> inTransaction(block: suspend () -> T): T = block() }
+
+data class Ev(val org: UUID, val aggregate: UUID, val type: String, val payload: String)
+
+class RecordingOutbox : OutboxApi {
+    val events: MutableList<Ev> = mutableListOf()
+    override suspend fun append(organizationId: UUID, aggregateId: UUID, type: String, payload: String) { events += Ev(organizationId, aggregateId, type, payload) }
+}
+
+class InMemorySagaRepository : SagaRepository {
+    val sagas: MutableMap<UUID, SagaState> = LinkedHashMap()
+    val logs: MutableList<Pair<UUID, StepLogEntry>> = mutableListOf()
+    var failNextUpdate = false
+
+    override suspend fun insertIfAbsent(state: SagaState): Pair<SagaState, Boolean> {
+        val existing = sagas.values.firstOrNull { x -> x.organizationId == state.organizationId && x.idempotencyKey == state.idempotencyKey }
+        if (existing != null) return Pair(existing, false)
+        sagas[state.id] = state
+        return Pair(state, true)
+    }
+    override suspend fun find(org: UUID, id: UUID) = sagas[id]?.takeIf { it.organizationId == org }
+    override suspend fun findDue(now: Instant, limit: Int) =
+        sagas.values.filter { (it.status == SagaStatus.RUNNING || it.status == SagaStatus.COMPENSATING) && it.nextAttemptAt <= now }.map { it.id }.take(limit)
+    override suspend fun claim(id: UUID, now: Instant, leaseUntil: Instant): SagaState? {
+        val s = sagas[id] ?: return null
+        if ((s.status != SagaStatus.RUNNING && s.status != SagaStatus.COMPENSATING) || s.nextAttemptAt > now) return null
+        return s.copy(nextAttemptAt = leaseUntil, version = s.version + 1).also { sagas[id] = it }
+    }
+    override suspend fun update(state: SagaState): Boolean {
+        if (failNextUpdate) { failNextUpdate = false; return false }
+        val cur = sagas[state.id] ?: return false
+        if (cur.version != state.version) return false
+        sagas[state.id] = state.copy(version = state.version + 1)
+        return true
+    }
+    override suspend fun appendLog(sagaId: UUID, step: String, direction: String, outcome: String, detail: String?, at: Instant) {
+        logs += sagaId to StepLogEntry(step, direction, outcome, detail, at)
+    }
+    override suspend fun history(org: UUID, id: UUID) = logs.filter { it.first == id }.map { it.second }
+    override suspend fun stuck(org: UUID, limit: Int) = sagas.values.filter { it.organizationId == org && it.status == SagaStatus.MANUAL_INTERVENTION }.take(limit)
+}
+
+/** Handler guionizable: cada llamada consume el siguiente resultado de la lista (el último se repite). */
+class ScriptedHandler(override val step: SagaStep, private val calls: MutableList<String>) : SagaStepHandler {
+    var execute: MutableList<StepResult> = mutableListOf(StepResult.Done)
+    var compensate: MutableList<StepResult> = mutableListOf(StepResult.Done)
+    var throwOnExecute: Exception? = null
+    private fun next(l: MutableList<StepResult>) = if (l.size > 1) l.removeAt(0) else l[0]
+    override suspend fun execute(saga: SagaState): StepResult { calls += "exec:$step"; throwOnExecute?.let { throw it }; return next(execute) }
+    override suspend fun compensate(saga: SagaState): StepResult { calls += "comp:$step"; return next(compensate) }
+}
+
+class FakeOrdersApi : OrdersApi {
+    var count = 0L
+    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
+    override suspend fun summary(organizationId: UUID, ref: UUID): OrderSummary? = null
+    override suspend fun confirm(organizationId: UUID, ref: UUID) {}
+    override suspend fun cancel(organizationId: UUID, ref: UUID, reason: String) {}
+    override suspend fun countSince(organizationId: UUID, since: Instant) = count
+}
+
+val ORG: UUID = UUID.fromString("11111111-1111-1111-1111-111111111111")
+
+fun newSaga(clock: Clock, id: UUID = UUID.randomUUID(), key: String = "idem-key-0001") = SagaState(
+    id, ORG, key, SagaStatus.RUNNING, 0, 0, clock.instant(), null, null, "a@b.co", "USD", "tok_ok",
+    SagaAddress("N", "L1", "C", "P", "ES"), listOf(SagaLine("SKU-1", 2)), 0, clock.instant(), clock.instant(),
+)

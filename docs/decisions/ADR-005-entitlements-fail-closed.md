@@ -1,0 +1,2 @@
+# ADR-005 — Entitlements en caché y *fail-closed*
+**Estado:** aceptada con decisión abierta **D-C1**. Caché 2 min, gracia 15 min; pasada la gracia se deniega. **Abierto:** los límites de capacidad podrían seguir *fail-open* (el catálogo de Management los marca así) para no perder ventas por una caída de Management; la seguridad (estado de la suscripción) seguiría *fail-closed*. Decidir por límite y registrar aquí.

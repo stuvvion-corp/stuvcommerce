@@ -1,0 +1,2 @@
+# ADR-002 — Monolito modular hexagonal
+**Estado:** aceptada. **Decisión:** un despliegue; contextos con puertos/adaptadores; solo se hablan por `api`; ArchUnit lo impone. **Por qué:** consistencia transaccional local, menor costo operativo, extracción posterior posible. **No hacer:** microservicios prematuros. **Criterio de extracción:** un contexto con ciclo de despliegue, escalado o equipo distinto y contrato estable.

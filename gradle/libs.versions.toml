@@ -1,0 +1,54 @@
+# Todas las coordenadas/versiones marcadas [VERIFICAR] NO se han resuelto contra Maven Central
+# (el entorno de generación no tenía acceso). Confírmalas al primer `./gradlew build`.
+# Spring Boot 4 modularizó los starters: algunos nombres difieren de Boot 3.
+
+[versions]
+kotlin = "2.3.21"                # [VERIFICAR] 2.3.x soportado por Boot 4.1
+springBoot = "4.1.2"             # [VERIFICAR] usar el último parche 4.1.x
+dependencyManagement = "1.1.7"   # [VERIFICAR] compatibilidad con Boot 4 / Gradle 8.14+
+springdoc = "3.2.0"              # [VERIFICAR] springdoc 3.x es la línea para Boot 4
+archunit = "1.4.1"               # [VERIFICAR]
+
+[libraries]
+# Versiones gestionadas por el BOM de Spring Boot (sin versión aquí).
+boot-webflux = { module = "org.springframework.boot:spring-boot-starter-webflux" }
+boot-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
+boot-security = { module = "org.springframework.boot:spring-boot-starter-security" }
+boot-mail = { module = "org.springframework.boot:spring-boot-starter-mail" }                   # [VERIFICAR] correo de seguridad (reset/invitación)
+boot-oauth2-resource-server = { module = "org.springframework.boot:spring-boot-starter-oauth2-resource-server" }
+boot-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+boot-data-r2dbc = { module = "org.springframework.boot:spring-boot-starter-data-r2dbc" }
+boot-flyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }          # [VERIFICAR] nuevo en Boot 4
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+postgresql-jdbc = { module = "org.postgresql:postgresql" }                                 # solo para Flyway
+r2dbc-postgresql = { module = "org.postgresql:r2dbc-postgresql" }
+boot-data-redis-reactive = { module = "org.springframework.boot:spring-boot-starter-data-redis-reactive" } # [VERIFICAR] nombre en Boot 4
+caffeine = { module = "com.github.ben-manes.caffeine:caffeine" }
+micrometer-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
+micrometer-tracing-otel = { module = "io.micrometer:micrometer-tracing-bridge-otel" }     # [VERIFICAR] alternativa: spring-boot-starter-opentelemetry
+otel-exporter-otlp = { module = "io.opentelemetry:opentelemetry-exporter-otlp" }          # [VERIFICAR]
+jackson-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }                # [VERIFICAR] Boot 4 usa Jackson 3 (tools.jackson)
+kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
+reactor-kotlin = { module = "io.projectreactor.kotlin:reactor-kotlin-extensions" }
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core" }       # versión gestionada por el BOM de Boot [VERIFICAR]
+coroutines-reactor = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-reactor" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json" }
+
+springdoc-webflux-ui = { module = "org.springdoc:springdoc-openapi-starter-webflux-ui", version.ref = "springdoc" } # [VERIFICAR]
+
+# Test
+boot-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+reactor-test = { module = "io.projectreactor:reactor-test" }
+security-test = { module = "org.springframework.security:spring-security-test" }
+kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
+archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
+spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
+dependency-management = { id = "io.spring.dependency-management", version.ref = "dependencyManagement" }

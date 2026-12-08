@@ -1,0 +1,2 @@
+# ADR-003 — La identidad vive en Management
+**Estado:** aceptada. Commerce no tiene login/registro/contraseñas. Valida JWT de cliente de Management (JWKS) y usa cuentas de servicio de Management. Los compradores no tienen cuenta de plataforma. **Reemplaza** la mención a Keycloak del prompt original (ADR-006 de Management retiró Keycloak). **Consecuencia:** si Management no está disponible no se emiten tokens nuevos del panel (la tienda sigue vendiendo con claves de tienda dentro de la gracia).

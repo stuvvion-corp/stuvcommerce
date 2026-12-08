@@ -1,0 +1,30 @@
+# Despliegue y operación
+
+## Requisitos
+JDK 25 (parametrizable `JAVA_VERSION`), PostgreSQL 17 con TLS (dos roles: migrador y aplicación), Management accesible, proxy inverso con TLS y límites de tasa/tamaño (Caddy), Prometheus (opcional), contenedor.
+
+## Variables (solo nombres; los valores van en el gestor de secretos)
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATOR_USER`, `DB_MIGRATOR_PASSWORD`, `MANAGEMENT_API_URL`, `MANAGEMENT_JWKS_URI`, `MANAGEMENT_TOKEN_URL`, `MANAGEMENT_CLIENT_ID`, `MANAGEMENT_CLIENT_SECRET`, `MANAGEMENT_APP_KEY`, `TENANT_JWT_ISSUER`, `CORS_ALLOWED_ORIGINS`, `METRICS_USER`, `METRICS_PASSWORD`, `PAYMENTS_GATEWAY`, `API_DOCS_ENABLED` (**false** en producción), `PORT` (8081), `SPRING_PROFILES_ACTIVE=prod`.
+
+## Pasos
+1. En Management: crear la cuenta de servicio `stuvvion-stuvcommerce` (scopes `entitlements:read usage:write`, `appKey=stuvcommerce`) y publicar los planes de Commerce.
+2. Crear la BD y los roles; el migrador aplica Flyway al arrancar.
+3. Construir: `docker build --build-arg JAVA_VERSION=25 -t stuvvion/stuvcommerce:X.Y.Z .` (el `Dockerfile` usa `build/libs/stuvcommerce.jar`).
+4. Ejecutar con las variables; exponer solo a través del proxy (`/store/**` público, `/api/**` y `/actuator/**` restringidos por red o autenticación).
+5. Verificar: `/actuator/health/readiness` UP; `GET /store/v1/products` con una clave de prueba; un checkout `sandbox` (`tok_ok`) completa; `tok_declined` falla y revierte; repetir la misma `Idempotency-Key` no duplica.
+6. Prometheus: `/actuator/prometheus` con basic.
+
+## Respaldos y continuidad
+PITR o `pg_dump --format=custom` cifrado diario, retención 14 d + 8 sem + 6 meses fuera de la cuenta; RPO ≤ 15 min con PITR; RTO ≤ 2 h; **simulacro de restauración antes de producción y trimestral**. Redis no es requerido.
+
+## Runbooks
+| Síntoma | Causa probable | Acción |
+|---|---|---|
+| Checkouts en `UNDER_REVIEW` | Pasarela caída o fallo de compensación | `GET /api/v1/admin/checkouts/stuck` → revisar historial → corregir causa → `POST …/{id}/resume` |
+| Todas las ventas denegadas | Management inaccesible > gracia, o suscripción inactiva | Verificar Management y la cuenta de servicio; ver ADR-005 |
+| El outbox crece | Relé detenido o Management rechaza `usage/events` | Logs del relé; los eventos se reintentan; `outbox_pending` |
+| App no arranca | `PAYMENTS_GATEWAY` ≠ `sandbox` sin adaptador real, o JWKS inaccesible | Revisar variables y red |
+| Sobreventa sospechada | — | No debe ocurrir (`CHECK` en BD); revisar `inventory_reservation` y abrir incidente |
+
+## Pendiente
+CI/CD, `docker-compose` de referencia, trazas OTel, límite de tasa, alertas (sagas atascadas, backlog de outbox, errores 5xx).

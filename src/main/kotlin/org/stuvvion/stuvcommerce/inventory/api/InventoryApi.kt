@@ -1,0 +1,17 @@
+package org.stuvvion.stuvcommerce.inventory.api
+
+import java.util.UUID
+
+data class StockLine(val sku: String, val quantity: Int)
+
+sealed interface ReserveResult {
+    data object Reserved : ReserveResult
+    data class Insufficient(val sku: String) : ReserveResult
+}
+
+/** Todas las operaciones son idempotentes por (organización, ref): repetirlas no cambia el stock dos veces. */
+interface InventoryApi {
+    suspend fun reserve(organizationId: UUID, ref: UUID, lines: List<StockLine>): ReserveResult
+    suspend fun release(organizationId: UUID, ref: UUID)
+    suspend fun commit(organizationId: UUID, ref: UUID)
+}

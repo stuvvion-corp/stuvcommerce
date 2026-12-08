@@ -1,0 +1,2 @@
+# ADR-004 — Saga orquestada + outbox
+**Estado:** aceptada. Checkout = 5 pasos con compensaciones, estado durable, reintentos con backoff e intervención manual; eventos por outbox transaccional (`FOR UPDATE SKIP LOCKED`). **Alternativa descartada:** coreografía (flujo disperso, difícil de auditar). **Detalle:** `domain/CHECKOUT_SAGA.md`. **Pendiente:** conciliación con la pasarela; comparar cuerpo en `Idempotency-Key` repetida.
