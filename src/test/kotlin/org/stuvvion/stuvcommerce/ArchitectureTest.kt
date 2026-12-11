@@ -9,7 +9,7 @@ import kotlin.test.Test
 
 /** Red de seguridad de la arquitectura hexagonal y de la independencia de contextos (cada uno podría pasar a su propio servicio). */
 class ArchitectureTest {
-    private val base = "org.stuvvion.commerce"
+    private val base = "org.stuvvion.stuvcommerce"
     private val imported = ClassFileImporter().withImportOption(ImportOption.DoNotIncludeTests()).importPackages(base)
     private val contexts = listOf("catalog", "inventory", "orders", "payments", "shipping", "saga", "outbox", "entitlements", "storefront")
 

@@ -23,6 +23,7 @@ repositories {
 dependencies {
     // Web reactivo (WebFlux es obligatorio: no añadir spring-boot-starter-web)
     implementation(libs.boot.webflux)
+    implementation(libs.boot.webclient)
     implementation(libs.boot.validation)
     implementation(libs.boot.security)
     implementation(libs.boot.oauth2.resource.server)

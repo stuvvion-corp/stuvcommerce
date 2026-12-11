@@ -7,6 +7,7 @@ import org.stuvvion.stuvcommerce.payments.api.PaymentsApi
 import org.stuvvion.stuvcommerce.payments.application.port.output.GatewayOutcome
 import org.stuvvion.stuvcommerce.payments.application.port.output.GatewayRefundOutcome
 import org.stuvvion.stuvcommerce.payments.application.port.output.PaymentGateway
+import org.stuvvion.stuvcommerce.payments.application.port.output.PaymentRecord
 import org.stuvvion.stuvcommerce.payments.application.port.output.PaymentRepository
 
 class PaymentService(private val gateway: PaymentGateway, private val repo: PaymentRepository, private val clock: Clock) : PaymentsApi {
@@ -33,7 +34,7 @@ class PaymentService(private val gateway: PaymentGateway, private val repo: Paym
         }
     }
 
-    private fun org.stuvvion.commerce.payments.application.port.output.PaymentRecord.asResult(): ChargeResult = when (status) {
+    private fun PaymentRecord.asResult(): ChargeResult = when (status) {
         "CAPTURED", "REFUNDED" -> ChargeResult.Captured(gatewayRef ?: "")
         else -> ChargeResult.Declined(detail ?: "declined")
     }

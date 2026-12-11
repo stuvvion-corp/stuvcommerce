@@ -23,8 +23,8 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
     override suspend fun insertIfAbsent(state: SagaState): Pair<SagaState, Boolean> {
         val n = db.sql(
             "INSERT INTO saga_instance (id, org_id, idempotency_key, status, cursor_pos, attempts, next_attempt_at, failure_reason, resume_status, customer_email, currency, payment_token, " +
-                "ship_recipient, ship_line1, ship_city, ship_postal_code, ship_country, version, created_at, updated_at) " +
-                "VALUES (:id,:org,:ik,:st,0,0,:next,NULL,NULL,:em,:cur,:tok,:rc,:l1,:ci,:pc,:co,0,:at,:at) ON CONFLICT (org_id, idempotency_key) DO NOTHING",
+                    "ship_recipient, ship_line1, ship_city, ship_postal_code, ship_country, version, created_at, updated_at) " +
+                    "VALUES (:id,:org,:ik,:st,0,0,:next,NULL,NULL,:em,:cur,:tok,:rc,:l1,:ci,:pc,:co,0,:at,:at) ON CONFLICT (org_id, idempotency_key) DO NOTHING",
         ).bind("id", state.id).bind("org", state.organizationId).bind("ik", state.idempotencyKey).bind("st", state.status.name).bind("next", state.nextAttemptAt.utc())
             .bind("em", state.customerEmail).bind("cur", state.currency).bindOrNull("tok", state.paymentToken, String::class.java)
             .bind("rc", state.address.recipient).bind("l1", state.address.line1).bind("ci", state.address.city).bind("pc", state.address.postalCode).bind("co", state.address.country)
@@ -47,13 +47,13 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
     override suspend fun claim(id: UUID, now: Instant, leaseUntil: Instant): SagaState? =
         db.sql(
             "UPDATE saga_instance SET next_attempt_at = :lease, version = version + 1 " +
-                "WHERE id = :id AND status IN ('RUNNING','COMPENSATING') AND next_attempt_at <= :now RETURNING *",
+                    "WHERE id = :id AND status IN ('RUNNING','COMPENSATING') AND next_attempt_at <= :now RETURNING *",
         ).bind("lease", leaseUntil.utc()).bind("id", id).bind("now", now.utc()).map { r, _ -> r.toState() }.awaitOneOrNull()?.withLines()
 
     override suspend fun update(state: SagaState): Boolean =
         db.sql(
             "UPDATE saga_instance SET status = :st, cursor_pos = :cur, attempts = :att, next_attempt_at = :next, failure_reason = :why, resume_status = :rs, " +
-                "payment_token = :tok, version = version + 1, updated_at = :at WHERE id = :id AND version = :v",
+                    "payment_token = :tok, version = version + 1, updated_at = :at WHERE id = :id AND version = :v",
         ).bind("st", state.status.name).bind("cur", state.cursor).bind("att", state.attempts).bind("next", state.nextAttemptAt.utc())
             .bindOrNull("why", state.failureReason, String::class.java).bindOrNull("rs", state.resumeStatus?.name, String::class.java)
             .bindOrNull("tok", state.paymentToken, String::class.java).bind("at", state.updatedAt.utc()).bind("id", state.id).bind("v", state.version)
@@ -76,17 +76,17 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
 
     private suspend fun SagaState.withLines(): SagaState {
         val ls = db.sql("SELECT sku, quantity FROM saga_line WHERE saga_id = :s ORDER BY sku").bind("s", id)
-            .map { r, _ -> SagaLine(r.get("sku", String::class.java)!!, r.get("quantity", java.lang.Integer::class.java)!!.toInt()) }.flow().toList()
+            .map { r, _ -> SagaLine(r.get("sku", String::class.java)!!, r.get("quantity", Int::class.javaObjectType)!!) }.flow().toList()
         return copy(lines = ls)
     }
 
     private fun Readable.toState() = SagaState(
         id = get("id", UUID::class.java)!!, organizationId = get("org_id", UUID::class.java)!!, idempotencyKey = get("idempotency_key", String::class.java)!!,
-        status = SagaStatus.valueOf(get("status", String::class.java)!!), cursor = get("cursor_pos", java.lang.Integer::class.java)!!.toInt(),
-        attempts = get("attempts", java.lang.Integer::class.java)!!.toInt(), nextAttemptAt = instant("next_attempt_at")!!, failureReason = get("failure_reason", String::class.java),
+        status = SagaStatus.valueOf(get("status", String::class.java)!!), cursor = get("cursor_pos", Int::class.javaObjectType)!!,
+        attempts = get("attempts", Int::class.javaObjectType)!!, nextAttemptAt = instant("next_attempt_at")!!, failureReason = get("failure_reason", String::class.java),
         resumeStatus = get("resume_status", String::class.java)?.let(SagaStatus::valueOf), customerEmail = get("customer_email", String::class.java)!!,
         currency = get("currency", String::class.java)!!.trim(), paymentToken = get("payment_token", String::class.java),
         address = SagaAddress(get("ship_recipient", String::class.java)!!, get("ship_line1", String::class.java)!!, get("ship_city", String::class.java)!!, get("ship_postal_code", String::class.java)!!, get("ship_country", String::class.java)!!.trim()),
-        lines = emptyList(), version = get("version", java.lang.Long::class.java)!!.toLong(), createdAt = instant("created_at")!!, updatedAt = instant("updated_at")!!,
+        lines = emptyList(), version = get("version", Long::class.javaObjectType)!!, createdAt = instant("created_at")!!, updatedAt = instant("updated_at")!!,
     )
 }

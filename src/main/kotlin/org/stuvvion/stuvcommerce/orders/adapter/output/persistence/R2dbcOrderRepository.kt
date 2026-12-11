@@ -22,7 +22,7 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
     override suspend fun insertIfAbsent(order: Order): Order {
         val n = db.sql(
             "INSERT INTO orders_order (id, org_id, ref, status, customer_email, currency, total_cents, cancel_reason, created_at, updated_at) " +
-                "VALUES (:id,:org,:ref,:st,:em,:cur,:tot,NULL,:at,:at) ON CONFLICT (org_id, ref) DO NOTHING",
+                    "VALUES (:id,:org,:ref,:st,:em,:cur,:tot,NULL,:at,:at) ON CONFLICT (org_id, ref) DO NOTHING",
         ).bind("id", order.id).bind("org", order.organizationId).bind("ref", order.ref).bind("st", order.status.name).bind("em", order.customerEmail)
             .bind("cur", order.currency).bind("tot", order.totalCents).bind("at", order.createdAt.utc()).fetch().awaitRowsUpdated()
         if (n == 1L) order.lines.forEach { l ->
@@ -50,18 +50,18 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
 
     override suspend fun countSince(org: UUID, since: Instant): Long =
         db.sql("SELECT count(*) AS n FROM orders_order WHERE org_id = :org AND created_at >= :since AND status <> 'CANCELLED'")
-            .bind("org", org).bind("since", since.utc()).map { r, _ -> r.get("n", java.lang.Long::class.java)!!.toLong() }.awaitOne()
+            .bind("org", org).bind("since", since.utc()).map { r, _ -> r.get("n", Long::class.javaObjectType)!! }.awaitOne()
 
     private suspend fun Order.withLines(): Order {
         val lines = db.sql("SELECT sku, name, quantity, unit_cents FROM orders_line WHERE order_id = :o ORDER BY sku").bind("o", id)
-            .map { r, _ -> OrderLine(r.get("sku", String::class.java)!!, r.get("name", String::class.java)!!, r.get("quantity", java.lang.Integer::class.java)!!.toInt(), r.get("unit_cents", java.lang.Long::class.java)!!.toLong()) }
+            .map { r, _ -> OrderLine(r.get("sku", String::class.java)!!, r.get("name", String::class.java)!!, r.get("quantity", Int::class.javaObjectType)!!, r.get("unit_cents", Long::class.javaObjectType)!!) }
             .flow().toList()
         return copy(lines = lines)
     }
 
     private fun Readable.toOrder() = Order(
         get("id", UUID::class.java)!!, get("org_id", UUID::class.java)!!, get("ref", UUID::class.java)!!, OrderStatus.valueOf(get("status", String::class.java)!!),
-        get("customer_email", String::class.java)!!, get("currency", String::class.java)!!.trim(), get("total_cents", java.lang.Long::class.java)!!.toLong(),
+        get("customer_email", String::class.java)!!, get("currency", String::class.java)!!.trim(), get("total_cents", Long::class.javaObjectType)!!,
         get("cancel_reason", String::class.java), emptyList(), instant("created_at")!!, instant("updated_at")!!,
     )
 }

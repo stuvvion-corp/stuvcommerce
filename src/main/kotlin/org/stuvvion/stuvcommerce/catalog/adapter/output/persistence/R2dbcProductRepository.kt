@@ -41,11 +41,11 @@ class R2dbcProductRepository(private val db: DatabaseClient) : ProductRepository
 
     override suspend fun count(organizationId: UUID): Long =
         db.sql("SELECT count(*) AS n FROM catalog_product WHERE org_id = :org").bind("org", organizationId)
-            .map { r, _ -> r.get("n", java.lang.Long::class.java)!!.toLong() }.awaitOne()
+            .map { r, _ -> r.get("n", Long::class.javaObjectType)!! }.awaitOne()
 
     private fun Readable.toProduct() = Product(
         get("id", UUID::class.java)!!, get("org_id", UUID::class.java)!!, get("sku", String::class.java)!!, get("name", String::class.java)!!,
-        Cents(get("price_cents", java.lang.Long::class.java)!!.toLong()), Currency(get("currency", String::class.java)!!.trim()),
-        get("active", java.lang.Boolean::class.java)!!.booleanValue(), instant("created_at")!!,
+        Cents(get("price_cents", Long::class.javaObjectType)!!), Currency(get("currency", String::class.java)!!.trim()),
+        get("active", Boolean::class.javaObjectType)!!, instant("created_at")!!,
     )
 }

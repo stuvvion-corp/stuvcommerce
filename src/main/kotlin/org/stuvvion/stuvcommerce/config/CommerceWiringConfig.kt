@@ -55,24 +55,24 @@ class CommerceWiringConfig {
     @Bean fun transactionRunner(op: TransactionalOperator): TransactionRunner = R2dbcTransactionRunner(op)
 
     // ---- Management (entitlements + uso) ----
-    @Bean fun managementWebClient(builder: WebClient.Builder, @Value("\${commerce.management.base-url}") baseUrl: String): WebClient =
+    @Bean fun managementWebClient(builder: WebClient.Builder, @Value("\${stuvcommerce.management.base-url}") baseUrl: String): WebClient =
         builder.baseUrl(baseUrl.trimEnd('/')).build()
 
     @Bean fun serviceTokenProvider(
         builder: WebClient.Builder, clock: Clock,
-        @Value("\${commerce.management.token-url}") tokenUrl: String,
-        @Value("\${commerce.management.client-id}") clientId: String,
-        @Value("\${commerce.management.client-secret}") clientSecret: String,
+        @Value("\${stuvcommerce.management.token-url}") tokenUrl: String,
+        @Value("\${stuvcommerce.management.client-id}") clientId: String,
+        @Value("\${stuvcommerce.management.client-secret}") clientSecret: String,
     ) = ServiceTokenProvider(builder.build(), tokenUrl, clientId, clientSecret, clock)
 
     @Bean fun entitlementsGate(
         web: WebClient, tokens: ServiceTokenProvider, clock: Clock,
-        @Value("\${commerce.management.app-key:stuvcommerce}") appKey: String,
-        @Value("\${commerce.management.entitlements-ttl:PT2M}") ttl: Duration,
-        @Value("\${commerce.management.entitlements-stale-grace:PT15M}") grace: Duration,
+        @Value("\${stuvcommerce.management.app-key:stuvcommerce}") appKey: String,
+        @Value("\${stuvcommerce.management.entitlements-ttl:PT2M}") ttl: Duration,
+        @Value("\${stuvcommerce.management.entitlements-stale-grace:PT15M}") grace: Duration,
     ): EntitlementsGate = CachedEntitlementsGate(ManagementEntitlementSource(web, tokens, appKey), clock, ttl, grace)
 
-    @Bean fun usageReporter(web: WebClient, tokens: ServiceTokenProvider, clock: Clock, @Value("\${commerce.management.app-key:stuvcommerce}") appKey: String): UsageReporter =
+    @Bean fun usageReporter(web: WebClient, tokens: ServiceTokenProvider, clock: Clock, @Value("\${stuvcommerce.management.app-key:stuvcommerce}") appKey: String): UsageReporter =
         ManagementUsageReporter(web, tokens, appKey, clock)
 
     // ---- Contextos ----
@@ -82,8 +82,8 @@ class CommerceWiringConfig {
     @Bean fun shippingService(db: DatabaseClient, clock: Clock) = ShippingService(R2dbcShipmentRepository(db), clock)
     @Bean fun storeKeyService(db: DatabaseClient, clock: Clock) = StoreKeyService(R2dbcStoreKeyRepository(db), clock)
 
-    @Bean fun paymentGateway(@Value("\${commerce.payments.gateway:sandbox}") kind: String): PaymentGateway {
-        require(kind == "sandbox") { "no real payment gateway adapter is installed (commerce.payments.gateway=$kind); implement PaymentGateway" }
+    @Bean fun paymentGateway(@Value("\${stuvcommerce.payments.gateway:sandbox}") kind: String): PaymentGateway {
+        require(kind == "sandbox") { "no real payment gateway adapter is installed (stuvcommerce.payments.gateway=$kind); implement PaymentGateway" }
         return SandboxPaymentGateway()
     }
     @Bean fun paymentService(gateway: PaymentGateway, db: DatabaseClient, clock: Clock) = PaymentService(gateway, R2dbcPaymentRepository(db), clock)
@@ -91,16 +91,16 @@ class CommerceWiringConfig {
     // ---- Outbox ----
     @Bean fun outboxService(db: DatabaseClient, usage: UsageReporter, tx: TransactionRunner, clock: Clock) =
         OutboxService(R2dbcOutboxRepository(db), ManagementUsageEventPublisher(usage), tx, clock)
-    @Bean fun outboxRelayScheduler(outbox: OutboxService, @Value("\${commerce.outbox.batch-size:20}") batch: Int) = OutboxRelayScheduler(outbox, batch)
+    @Bean fun outboxRelayScheduler(outbox: OutboxService, @Value("\${stuvcommerce.outbox.batch-size:20}") batch: Int) = OutboxRelayScheduler(outbox, batch)
 
     // ---- Saga ----
     @Bean fun sagaOrchestrator(
         db: DatabaseClient, catalog: CatalogService, inventory: InventoryService, orders: OrderService, payments: PaymentService, shipping: ShippingService,
         outbox: OutboxService, tx: TransactionRunner, clock: Clock,
-        @Value("\${commerce.saga.max-attempts:8}") maxAttempts: Int,
-        @Value("\${commerce.saga.backoff-base:PT2S}") base: Duration,
-        @Value("\${commerce.saga.backoff-cap:PT5M}") cap: Duration,
-        @Value("\${commerce.saga.lease:PT60S}") lease: Duration,
+        @Value("\${stuvcommerce.saga.max-attempts:8}") maxAttempts: Int,
+        @Value("\${stuvcommerce.saga.backoff-base:PT2S}") base: Duration,
+        @Value("\${stuvcommerce.saga.backoff-cap:PT5M}") cap: Duration,
+        @Value("\${stuvcommerce.saga.lease:PT60S}") lease: Duration,
     ) = SagaOrchestrator(
         R2dbcSagaRepository(db),
         listOf(ReserveStockHandler(inventory), CreateOrderHandler(catalog, orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders)),
@@ -110,5 +110,5 @@ class CommerceWiringConfig {
     @Bean fun checkoutService(db: DatabaseClient, orchestrator: SagaOrchestrator, gate: EntitlementsGate, orders: OrderService, clock: Clock) =
         CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, clock)
 
-    @Bean fun sagaRecoveryScheduler(checkout: CheckoutService, @Value("\${commerce.saga.recovery-batch:20}") batch: Int) = SagaRecoveryScheduler(checkout, batch)
+    @Bean fun sagaRecoveryScheduler(checkout: CheckoutService, @Value("\${stuvcommerce.saga.recovery-batch:20}") batch: Int) = SagaRecoveryScheduler(checkout, batch)
 }

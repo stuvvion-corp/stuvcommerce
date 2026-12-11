@@ -41,7 +41,7 @@ class R2dbcStockRepository(private val db: DatabaseClient) : StockRepository {
     /** Transición atómica RESERVED→[to] devolviendo la cantidad; null si ya no estaba RESERVED (idempotencia). */
     private suspend fun qtyIfReserved(org: UUID, ref: UUID, sku: String, to: String): Int? =
         db.sql("UPDATE inventory_reservation SET status = '$to' WHERE org_id = :org AND ref = :ref AND sku = :sku AND status = 'RESERVED' RETURNING quantity")
-            .bind("org", org).bind("ref", ref).bind("sku", sku).map { r, _ -> r.get("quantity", java.lang.Integer::class.java)!!.toInt() }.awaitOneOrNull()
+            .bind("org", org).bind("ref", ref).bind("sku", sku).map { r, _ -> r.get("quantity", Int::class.javaObjectType)!! }.awaitOneOrNull()
 
     override suspend fun reservedSkus(org: UUID, ref: UUID): List<String> =
         db.sql("SELECT sku FROM inventory_reservation WHERE org_id = :org AND ref = :ref AND status = 'RESERVED'")
@@ -50,13 +50,13 @@ class R2dbcStockRepository(private val db: DatabaseClient) : StockRepository {
     override suspend fun setOnHand(org: UUID, sku: String, onHand: Long): Boolean {
         val n = db.sql(
             "INSERT INTO inventory_stock (org_id, sku, on_hand, reserved) VALUES (:org,:sku,:n,0) " +
-                "ON CONFLICT (org_id, sku) DO UPDATE SET on_hand = :n WHERE inventory_stock.reserved <= :n",
+                    "ON CONFLICT (org_id, sku) DO UPDATE SET on_hand = :n WHERE inventory_stock.reserved <= :n",
         ).bind("org", org).bind("sku", sku).bind("n", onHand).fetch().awaitRowsUpdated()
         return n == 1L
     }
 
     override suspend fun find(org: UUID, sku: String): StockLevel? =
         db.sql("SELECT sku, on_hand, reserved FROM inventory_stock WHERE org_id = :org AND sku = :sku").bind("org", org).bind("sku", sku)
-            .map { r, _ -> StockLevel(r.get("sku", String::class.java)!!, r.get("on_hand", java.lang.Long::class.java)!!.toLong(), r.get("reserved", java.lang.Long::class.java)!!.toLong()) }
+            .map { r, _ -> StockLevel(r.get("sku", String::class.java)!!, r.get("on_hand", Long::class.javaObjectType)!!, r.get("reserved", Long::class.javaObjectType)!!) }
             .awaitOneOrNull()
 }

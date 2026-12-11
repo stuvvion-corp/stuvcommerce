@@ -8,7 +8,7 @@ import kotlinx.coroutines.runBlocking
 class OutboxRelayScheduler(private val outbox: OutboxService, private val batchSize: Int) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    @Scheduled(fixedDelayString = "\${commerce.outbox.relay-delay-ms:2000}")
+    @Scheduled(fixedDelayString = "\${stuvcommerce.outbox.relay-delay-ms:2000}")
     fun tick() {
         try {
             val n = runBlocking { outbox.relayOnce(batchSize) }

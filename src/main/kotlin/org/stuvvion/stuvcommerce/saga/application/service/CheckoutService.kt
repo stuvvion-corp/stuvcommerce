@@ -13,6 +13,7 @@ import org.stuvvion.stuvcommerce.saga.application.port.input.QueryCheckout
 import org.stuvvion.stuvcommerce.saga.application.port.input.StartCheckout
 import org.stuvvion.stuvcommerce.saga.application.port.output.SagaRepository
 import org.stuvvion.stuvcommerce.saga.application.port.output.StepLogEntry
+import org.stuvvion.stuvcommerce.saga.domain.model.SagaLine
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaMachine
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaState
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaStatus
@@ -44,7 +45,7 @@ class CheckoutService(
             id = UUID.nameUUIDFromBytes("${cmd.organizationId}|${cmd.idempotencyKey}".toByteArray()), organizationId = cmd.organizationId, idempotencyKey = cmd.idempotencyKey,
             status = SagaStatus.RUNNING, cursor = 0, attempts = 0, nextAttemptAt = now, failureReason = null, resumeStatus = null,
             customerEmail = cmd.customerEmail, currency = cmd.currency, paymentToken = cmd.paymentToken, address = cmd.address, lines = cmd.lines.groupBy { it.sku }
-                .map { (sku, l) -> org.stuvvion.commerce.saga.domain.model.SagaLine(sku, l.sumOf { it.quantity }) }.sortedBy { it.sku },
+                .map { (sku, l) -> SagaLine(sku, l.sumOf { it.quantity }) }.sortedBy { it.sku },
             version = 0, createdAt = now, updatedAt = now,
         )
         val (saved, created) = repo.insertIfAbsent(fresh)

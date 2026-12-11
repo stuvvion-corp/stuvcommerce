@@ -9,7 +9,7 @@ import org.stuvvion.stuvcommerce.saga.application.service.CheckoutService
 class SagaRecoveryScheduler(private val checkout: CheckoutService, private val batchSize: Int) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    @Scheduled(fixedDelayString = "\${commerce.saga.recovery-delay-ms:5000}")
+    @Scheduled(fixedDelayString = "\${stuvcommerce.saga.recovery-delay-ms:5000}")
     fun tick() {
         try {
             val n = runBlocking { checkout.recoverDue(batchSize) }

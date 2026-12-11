@@ -26,7 +26,8 @@ class ManagementUsageReporter(
             "metric" to metric, "kind" to "USAGE", "quantity" to quantity, "unit" to unit,
             "occurredAt" to clock.instant().toString(), "correlationId" to "outbox-$eventId",
         )
-        web.post().uri("/api/v1/usage/events").headers { it.setBearerAuth(tokens.token()) }
+        val token = tokens.token()
+        web.post().uri("/api/v1/usage/events").headers { it.setBearerAuth(token) }
             .bodyValue(mapOf("events" to listOf(event))).retrieve().awaitBody<Map<String, Any?>>()
             .let { body ->
                 (body["rejected"] as? List<*>).orEmpty().forEach { log.error("usage event {} rejected by Management: {}", eventId, (it as? Map<*, *>)?.get("code")) }

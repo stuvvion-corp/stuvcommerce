@@ -49,7 +49,7 @@ class StoreKeyServiceTest {
     @Test fun `another organization cannot revoke the key`() = runTest {
         val c = service.create(ORG, "Web")
         val other = UUID.randomUUID()
-        kotlin.test.assertFailsWith<org.stuvvion.commerce.shared.domain.NotFoundException> { service.revoke(other, c.key.id) }
+        kotlin.test.assertFailsWith<org.stuvvion.stuvcommerce.shared.domain.NotFoundException> { service.revoke(other, c.key.id) }
         assertNotNull(service.resolve(c.rawKey))
     }
 }

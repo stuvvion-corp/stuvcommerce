@@ -20,12 +20,13 @@ import org.stuvvion.stuvcommerce.inventory.api.ReserveResult
 import org.stuvvion.stuvcommerce.inventory.api.StockLine
 import org.stuvvion.stuvcommerce.inventory.application.service.InventoryService
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.R2dbcTransactionRunner
-import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.postgresql.PostgreSQLContainer
+import org.testcontainers.utility.DockerImageName
 
 /** Requiere Docker: ./gradlew integrationTest. Demuestra contra PostgreSQL REAL que el stock no se sobrevende ni se descuenta dos veces. */
 @Tag("integration")
 class InventoryIT {
-    private val pg = PostgreSQLContainer("postgres:16-alpine").apply { start() }
+    private val pg = PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine")).apply { start() }
     private val org = UUID.randomUUID()
     private val service: InventoryService
 

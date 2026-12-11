@@ -16,9 +16,10 @@ class ManagementEntitlementSource(
 ) : EntitlementSource {
 
     override suspend fun fetch(organizationId: UUID): OrgEntitlements? {
+        val token = tokens.token()
         val body = try {
             web.get().uri { it.path("/api/v1/organizations/{id}/entitlements").queryParam("appKey", appKey).build(organizationId) }
-                .headers { it.setBearerAuth(tokens.token()) }.retrieve().awaitBody<Map<String, Any?>>()
+                .headers { it.setBearerAuth(token) }.retrieve().awaitBody<Map<String, Any?>>()
         } catch (e: WebClientResponseException) {
             when (e.statusCode) {
                 HttpStatus.NOT_FOUND -> return null
