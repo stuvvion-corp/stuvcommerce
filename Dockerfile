@@ -2,7 +2,10 @@
 # Java version is a build argument so it can be raised without editing this file:  docker build --build-arg JAVA_VERSION=26 .
 ARG JAVA_VERSION=25
 # ---- build ----
-FROM eclipse-temurin:${JAVA_VERSION}-jdk AS build
+FROM --platform=$BUILDPLATFORM eclipse-temurin:${JAVA_VERSION}-jdk AS build
+# La imagen base define ENV JAVA_VERSION=jdk-<versión completa>; el build de Gradle espera un número.
+ARG JAVA_VERSION
+ENV JAVA_VERSION=${JAVA_VERSION}
 WORKDIR /src
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
@@ -26,7 +29,7 @@ COPY --from=build --chown=app:app /extracted/application/ ./
 USER 10001:10001
 ENV SPRING_PROFILES_ACTIVE=prod \
     JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC -Djava.security.egd=file:/dev/urandom"
-EXPOSE 8081
+EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=5 \
-  CMD curl -fsS http://localhost:8081/actuator/health/readiness || exit 1
+  CMD curl -fsS http://localhost:8080/actuator/health/readiness || exit 1
 ENTRYPOINT ["/usr/bin/tini","--","sh","-c","exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]

@@ -1,0 +1,13 @@
+-- Callback idempotente de Flyway (se ejecuta tras cada migrate con el rol migrador, propietario del esquema).
+-- El init de PostgreSQL crea stuvcommerce_app solo con CONNECT: los permisos sobre tablas se conceden aquí.
+-- Sin DELETE ni TRUNCATE: la aplicación no borra filas. Si el rol no existe (dev, Testcontainers) no hace nada.
+DO $grants$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stuvcommerce_app') THEN
+        GRANT USAGE ON SCHEMA public TO stuvcommerce_app;
+        GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO stuvcommerce_app;
+        REVOKE DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM stuvcommerce_app;
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO stuvcommerce_app;
+    END IF;
+END
+$grants$;
