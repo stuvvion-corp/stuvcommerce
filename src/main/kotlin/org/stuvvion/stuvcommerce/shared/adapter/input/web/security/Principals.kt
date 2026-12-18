@@ -6,8 +6,8 @@ import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import org.stuvvion.stuvcommerce.shared.domain.ForbiddenOperationException
 
-/** Autenticación de la tienda pública: una clave `sck_*` ↔ una organización. */
-class StoreKeyAuthentication(val organizationId: UUID, val rawKey: String?) : AbstractAuthenticationToken(emptyList()) {
+/** Autenticación de la tienda pública: una clave `sck_*` ↔ una organización y, si la clave está vinculada, una tienda. */
+class StoreKeyAuthentication(val organizationId: UUID, val rawKey: String?, val storeId: UUID? = null) : AbstractAuthenticationToken(emptyList()) {
     init { isAuthenticated = rawKey == null }
     override fun getCredentials(): Any? = rawKey
     override fun getPrincipal(): Any = organizationId
@@ -19,6 +19,9 @@ fun Authentication.organizationId(): UUID = when (this) {
     is JwtAuthenticationToken -> token.getClaimAsString("org_id")?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: throw ForbiddenOperationException("token has no organization")
     else -> throw ForbiddenOperationException("unsupported authentication")
 }
+
+/** Tienda de la petición pública (de la clave validada). null para claves de organización y para el panel. */
+fun Authentication.storeId(): UUID? = (this as? StoreKeyAuthentication)?.storeId
 
 /** Las operaciones de escritura del panel exigen rol OWNER de la organización (claim `role` del token de cliente de Management). */
 fun Authentication.requireOwner() {

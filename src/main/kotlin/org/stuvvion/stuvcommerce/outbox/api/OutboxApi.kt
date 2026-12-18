@@ -6,6 +6,8 @@ object EventTypes {
     const val CHECKOUT_COMPLETED = "checkout.completed"
     const val CHECKOUT_FAILED = "checkout.failed"
     const val CHECKOUT_STUCK = "checkout.stuck"
+    const val STORE_CREATED = "store.created"
+    const val STORE_UPDATED = "store.updated"
 }
 
 interface OutboxApi {

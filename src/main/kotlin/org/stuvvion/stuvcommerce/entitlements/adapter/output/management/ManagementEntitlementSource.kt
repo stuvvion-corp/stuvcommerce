@@ -33,6 +33,9 @@ class ManagementEntitlementSource(
     internal companion object {
         private val ACTIVE = setOf("TRIAL", "ACTIVE")
 
+        /** Si el plan aún no publica `ecommerce.stores.max`, se asume una sola tienda (plan Starter del Documento Maestro §16): nunca más de lo pagado. */
+        const val DEFAULT_STORE_LIMIT = 1L
+
         @Suppress("UNCHECKED_CAST")
         fun map(payload: Map<String, Any?>): OrgEntitlements {
             val grants = (payload["grants"] as? List<Map<String, Any?>>).orEmpty()
@@ -41,6 +44,7 @@ class ManagementEntitlementSource(
                 active = (payload["status"] as? String) in ACTIVE,
                 productLimit = int("ecommerce.products.max"),
                 monthlyOrderLimit = int("ecommerce.orders.monthly"),
+                storeLimit = int("ecommerce.stores.max") ?: DEFAULT_STORE_LIMIT,
             )
         }
     }

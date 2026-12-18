@@ -1,0 +1,35 @@
+# Validación de cada PR y de main: pruebas unitarias + integración contra PostgreSQL real (Testcontainers) y contrato OpenAPI.
+# No publica imágenes ni despliega (eso es release.yml, solo por tag).
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit + integration tests
+        run: ./gradlew --no-daemon clean test integrationTest
+      - name: OpenAPI contract is up to date
+        run: |
+          python3 - <<'PY'
+          import json
+          gen = json.load(open("build/openapi/stuvcommerce.json")); gen.pop("servers", None)
+          ref = json.load(open("docs/api/openapi.json"))
+          if gen != ref:
+              raise SystemExit("docs/api/openapi.json is stale: copy build/openapi/stuvcommerce.json (without 'servers') into it")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-reports, path: "build/reports/tests/**", retention-days: 7 }
