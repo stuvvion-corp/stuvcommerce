@@ -95,11 +95,21 @@ class SecurityConfig {
     }
 
     @Bean @Order(2)
-    fun adminChain(http: ServerHttpSecurity, decoder: ReactiveJwtDecoder): SecurityWebFilterChain =
-        http.securityMatcher(ServerWebExchangeMatchers.pathMatchers("/api/**"))
+    fun adminChain(http: ServerHttpSecurity, decoder: ReactiveJwtDecoder, @Value("\${stuvcommerce.cors.allowed-origins:}") origins: List<String>): SecurityWebFilterChain {
+        // Misma lista de orígenes que /store, para la web del comerciante (stuvcommerceapp Wasm) si se sirve desde otro origen. Sin cookies: solo Bearer.
+        val cors = CorsConfiguration().apply {
+            allowedOrigins = origins.filter { it.isNotBlank() }
+            allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+            allowedHeaders = listOf("Authorization", "Content-Type", "Idempotency-Key")
+            maxAge = 600
+        }
+        val source: CorsConfigurationSource = UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/api/**", cors) }
+        return http.securityMatcher(ServerWebExchangeMatchers.pathMatchers("/api/**"))
             .csrf { it.disable() }.formLogin { it.disable() }.httpBasic { it.disable() }.logout { it.disable() }
+            .cors { it.configurationSource(source) }
             .oauth2ResourceServer { rs -> rs.jwt { it.jwtDecoder(decoder) } }
-            .authorizeExchange { it.anyExchange().authenticated() }.build()
+            .authorizeExchange { it.pathMatchers(HttpMethod.OPTIONS).permitAll().anyExchange().authenticated() }.build()
+    }
 
     /**
      * El contrato OpenAPI y Swagger UI solo existen si `API_DOCS_ENABLED=true` (springdoc responde 404 si no); aquí solo se deja de
