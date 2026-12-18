@@ -37,6 +37,19 @@ class StuvcommerceApplicationTests {
         }
     }
 
+    /** La web del comerciante (otro origen) necesita el preflight de la API admin sin token; un origen no listado no lo recibe. */
+    @Test
+    fun `admin api answers CORS preflight only for configured origins`() {
+        val client = WebTestClient.bindToApplicationContext(context).configureClient().baseUrl("http://localhost").build()
+        client.options().uri("/api/v1/admin/stores")
+            .header("Origin", "https://app.example.com").header("Access-Control-Request-Method", "POST")
+            .header("Access-Control-Request-Headers", "authorization,content-type")
+            .exchange().expectStatus().isOk.expectHeader().valueEquals("Access-Control-Allow-Origin", "https://app.example.com")
+        client.options().uri("/api/v1/admin/stores")
+            .header("Origin", "https://evil.example.com").header("Access-Control-Request-Method", "POST")
+            .exchange().expectStatus().isForbidden
+    }
+
     companion object {
         private val pg = TestDatabase.start("postgres:17-alpine")
 
@@ -53,6 +66,7 @@ class StuvcommerceApplicationTests {
             registry.add("MANAGEMENT_JWKS_URI") { "http://management.invalid/.well-known/jwks.json" }
             registry.add("MANAGEMENT_CLIENT_SECRET") { "test" }
             registry.add("API_DOCS_ENABLED") { "true" }
+            registry.add("CORS_ALLOWED_ORIGINS") { "https://app.example.com" }
         }
     }
 }
