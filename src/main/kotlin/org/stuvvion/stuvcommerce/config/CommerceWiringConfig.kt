@@ -45,6 +45,8 @@ import org.stuvvion.stuvcommerce.shipping.adapter.output.persistence.R2dbcShipme
 import org.stuvvion.stuvcommerce.shipping.application.service.ShippingService
 import org.stuvvion.stuvcommerce.storefront.adapter.output.persistence.R2dbcStoreKeyRepository
 import org.stuvvion.stuvcommerce.storefront.application.service.StoreKeyService
+import org.stuvvion.stuvcommerce.stores.adapter.output.persistence.R2dbcStoreRepository
+import org.stuvvion.stuvcommerce.stores.application.service.StoreService
 
 /** Único lugar donde se ensamblan puertos y adaptadores (los contextos no se descubren por escaneo: sus dependencias son explícitas). */
 @Configuration
@@ -80,7 +82,9 @@ class CommerceWiringConfig {
     @Bean fun inventoryService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = InventoryService(R2dbcStockRepository(db), tx, clock)
     @Bean fun orderService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = OrderService(R2dbcOrderRepository(db), tx, clock)
     @Bean fun shippingService(db: DatabaseClient, clock: Clock) = ShippingService(R2dbcShipmentRepository(db), clock)
-    @Bean fun storeKeyService(db: DatabaseClient, clock: Clock) = StoreKeyService(R2dbcStoreKeyRepository(db), clock)
+    @Bean fun storeService(db: DatabaseClient, gate: EntitlementsGate, outbox: OutboxService, tx: TransactionRunner, clock: Clock) =
+        StoreService(R2dbcStoreRepository(db), gate, outbox, tx, clock)
+    @Bean fun storeKeyService(db: DatabaseClient, stores: StoreService, clock: Clock) = StoreKeyService(R2dbcStoreKeyRepository(db), stores, clock)
 
     @Bean fun paymentGateway(@Value("\${stuvcommerce.payments.gateway:sandbox}") kind: String): PaymentGateway {
         require(kind == "sandbox") { "no real payment gateway adapter is installed (stuvcommerce.payments.gateway=$kind); implement PaymentGateway" }

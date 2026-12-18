@@ -68,8 +68,8 @@ class SecurityConfig {
         val manager = ReactiveAuthenticationManager { auth ->
             mono<Authentication> {
                 val key = (auth as StoreKeyAuthentication).rawKey ?: throw BadCredentialsException("missing store key")
-                val org = directory.resolve(key) ?: throw BadCredentialsException("invalid store key")
-                StoreKeyAuthentication(org, null)
+                val resolved = directory.resolve(key) ?: throw BadCredentialsException("invalid store key")
+                StoreKeyAuthentication(resolved.organizationId, null, resolved.storeId)
             }
         }
         val filter = AuthenticationWebFilter(manager).apply {
@@ -101,10 +101,18 @@ class SecurityConfig {
             .oauth2ResourceServer { rs -> rs.jwt { it.jwtDecoder(decoder) } }
             .authorizeExchange { it.anyExchange().authenticated() }.build()
 
+    /**
+     * El contrato OpenAPI y Swagger UI solo existen si `API_DOCS_ENABLED=true` (springdoc responde 404 si no); aquí solo se deja de
+     * bloquearlos para que esa opción funcione en desarrollo y staging. En producción sigue desactivado por defecto.
+     */
     @Bean @Order(3)
     fun defaultChain(http: ServerHttpSecurity): SecurityWebFilterChain =
         http.csrf { it.disable() }.formLogin { it.disable() }.httpBasic { it.disable() }.logout { it.disable() }
-            .authorizeExchange { it.pathMatchers("/actuator/health", "/actuator/health/**").permitAll().anyExchange().denyAll() }.build()
+            .authorizeExchange {
+                it.pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                    .pathMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
+                    .anyExchange().denyAll()
+            }.build()
 
     /** Valida firma (JWKS de Management), caducidad e issuer; exige `org_id` UUID y `role`. No acepta tokens de administradores ni de cuentas de servicio (issuer distinto). */
     @Bean

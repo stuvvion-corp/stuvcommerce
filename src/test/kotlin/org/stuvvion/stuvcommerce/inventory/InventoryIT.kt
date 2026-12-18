@@ -1,7 +1,5 @@
 package org.stuvvion.stuvcommerce.inventory
 
-import io.r2dbc.spi.ConnectionFactories
-import io.r2dbc.spi.ConnectionFactoryOptions
 import java.time.Clock
 import java.util.UUID
 import kotlin.test.Test
@@ -10,7 +8,6 @@ import kotlin.test.assertIs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
-import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.Tag
 import org.springframework.r2dbc.connection.R2dbcTransactionManager
 import org.springframework.r2dbc.core.DatabaseClient
@@ -20,25 +17,18 @@ import org.stuvvion.stuvcommerce.inventory.api.ReserveResult
 import org.stuvvion.stuvcommerce.inventory.api.StockLine
 import org.stuvvion.stuvcommerce.inventory.application.service.InventoryService
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.R2dbcTransactionRunner
-import org.testcontainers.postgresql.PostgreSQLContainer
-import org.testcontainers.utility.DockerImageName
+import org.stuvvion.stuvcommerce.support.TestDatabase
 
-/** Requiere Docker: ./gradlew integrationTest. Demuestra contra PostgreSQL REAL que el stock no se sobrevende ni se descuenta dos veces. */
+/** ./gradlew integrationTest (Docker, o IT_JDBC_URL: ver TestDatabase). Demuestra contra PostgreSQL REAL que el stock no se sobrevende ni se descuenta dos veces. */
 @Tag("integration")
 class InventoryIT {
-    private val pg = PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine")).apply { start() }
     private val org = UUID.randomUUID()
     private val service: InventoryService
 
     init {
-        Flyway.configure().dataSource(pg.jdbcUrl, pg.username, pg.password).load().migrate()
-        val cf = ConnectionFactories.get(
-            ConnectionFactoryOptions.builder().option(ConnectionFactoryOptions.DRIVER, "postgresql").option(ConnectionFactoryOptions.HOST, pg.host)
-                .option(ConnectionFactoryOptions.PORT, pg.firstMappedPort).option(ConnectionFactoryOptions.DATABASE, pg.databaseName)
-                .option(ConnectionFactoryOptions.USER, pg.username).option(ConnectionFactoryOptions.PASSWORD, pg.password).build(),
-        )
-        val tx = R2dbcTransactionRunner(TransactionalOperator.create(R2dbcTransactionManager(cf)))
-        service = InventoryService(R2dbcStockRepository(DatabaseClient.create(cf)), tx, Clock.systemUTC())
+        val dbh = TestDatabase.start().migrate()
+        val tx = R2dbcTransactionRunner(TransactionalOperator.create(R2dbcTransactionManager(dbh.connectionFactory)))
+        service = InventoryService(R2dbcStockRepository(DatabaseClient.create(dbh.connectionFactory)), tx, Clock.systemUTC())
     }
 
     @Test fun `concurrent reservations never oversell`() = runBlocking {

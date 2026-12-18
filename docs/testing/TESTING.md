@@ -26,3 +26,10 @@
 
 ## Evidencia
 Hasta que se ejecute la suite no hay evidencia de funcionamiento. Registrar aquí fecha, comando, resultado literal y versión del commit tras cada ejecución.
+
+## Pruebas de integración sin Docker
+`TestDatabase` usa Testcontainers por defecto. Con una instancia PostgreSQL existente:
+```bash
+IT_JDBC_URL=jdbc:postgresql://127.0.0.1:5432/postgres IT_DB_USER=postgres IT_DB_PASSWORD=… ./gradlew integrationTest
+```
+Cada prueba crea su propia base de datos desechable (`it_<uuid>`), así que no toca datos existentes. Nunca apuntar a producción.

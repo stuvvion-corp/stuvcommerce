@@ -22,8 +22,8 @@ class AdminStoreKeyController(private val keys: ManageStoreKeys) {
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     suspend fun create(auth: Authentication, @Valid @RequestBody body: CreateStoreKeyRequest): CreatedStoreKeyResponse {
         auth.requireOwner()
-        val c = keys.create(auth.organizationId(), body.label)
-        return CreatedStoreKeyResponse(c.key.id, c.key.label, c.rawKey)
+        val c = keys.create(auth.organizationId(), body.label, body.storeId)
+        return CreatedStoreKeyResponse(c.key.id, c.key.label, c.key.storeId, c.rawKey)
     }
 
     @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)

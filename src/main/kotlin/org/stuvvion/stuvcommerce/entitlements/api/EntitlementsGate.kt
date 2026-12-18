@@ -2,8 +2,11 @@ package org.stuvvion.stuvcommerce.entitlements.api
 
 import java.util.UUID
 
-/** Lo que la suscripción de la organización (decidida por Management) permite hacer en StuvCommerce. */
-data class OrgEntitlements(val active: Boolean, val productLimit: Long?, val monthlyOrderLimit: Long?) {
+/**
+ * Lo que la suscripción de la organización (decidida por Management) permite hacer en StuvCommerce.
+ * Un límite null significa "sin límite".
+ */
+data class OrgEntitlements(val active: Boolean, val productLimit: Long?, val monthlyOrderLimit: Long?, val storeLimit: Long? = null) {
     companion object { val NONE = OrgEntitlements(false, null, null) }
 }
 

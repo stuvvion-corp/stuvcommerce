@@ -51,7 +51,9 @@ class EntitlementsTest {
             "grants" to listOf(mapOf("key" to "ecommerce.products.max", "intValue" to 50), mapOf("key" to "ecommerce.orders.monthly", "intValue" to 1000), mapOf("key" to "cms.entries.max", "intValue" to 7)),
         )
         val e = ManagementEntitlementSource.map(payload)
-        assertEquals(OrgEntitlements(true, 50, 1000), e)
+        assertEquals(OrgEntitlements(true, 50, 1000, storeLimit = 1), e)   // sin `ecommerce.stores.max`: una sola tienda
+        val multi = ManagementEntitlementSource.map(payload + ("grants" to listOf(mapOf("key" to "ecommerce.stores.max", "intValue" to 5))))
+        assertEquals(5, multi.storeLimit)
         assertFalse(ManagementEntitlementSource.map(mapOf("status" to "SUSPENDED", "grants" to emptyList<Any>())).active)
     }
 }
