@@ -25,6 +25,11 @@ import org.stuvvion.stuvcommerce.entitlements.api.UsageReporter
 import org.stuvvion.stuvcommerce.entitlements.application.service.CachedEntitlementsGate
 import org.stuvvion.stuvcommerce.inventory.adapter.output.persistence.R2dbcStockRepository
 import org.stuvvion.stuvcommerce.inventory.application.service.InventoryService
+import org.stuvvion.stuvcommerce.observability.adapter.input.scheduler.RequestLogScheduler
+import org.stuvvion.stuvcommerce.observability.adapter.input.web.filter.RequestLogFilter
+import org.stuvvion.stuvcommerce.observability.adapter.output.persistence.R2dbcRequestLogRepository
+import org.stuvvion.stuvcommerce.observability.application.service.ObservabilityService
+import org.stuvvion.stuvcommerce.observability.application.service.RequestLogBuffer
 import org.stuvvion.stuvcommerce.orders.adapter.output.persistence.R2dbcOrderRepository
 import org.stuvvion.stuvcommerce.orders.application.service.OrderService
 import org.stuvvion.stuvcommerce.outbox.adapter.input.scheduler.OutboxRelayScheduler
@@ -34,6 +39,7 @@ import org.stuvvion.stuvcommerce.outbox.application.service.OutboxService
 import org.stuvvion.stuvcommerce.payments.adapter.output.gateway.SandboxPaymentGateway
 import org.stuvvion.stuvcommerce.payments.adapter.output.nuvei.NuveiPaymentGateway
 import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcNuveiAccountRepository
+import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcPaymentHealth
 import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcPaymentRepository
 import org.stuvvion.stuvcommerce.payments.adapter.output.security.AesGcmSecretCipher
 import org.stuvvion.stuvcommerce.payments.application.port.output.PaymentGateway
@@ -43,6 +49,7 @@ import org.stuvvion.stuvcommerce.payments.application.service.PaymentResolutionS
 import org.stuvvion.stuvcommerce.payments.application.service.PaymentService
 import org.stuvvion.stuvcommerce.payments.domain.model.NuveiEnvironment
 import org.stuvvion.stuvcommerce.saga.adapter.input.scheduler.SagaRecoveryScheduler
+import org.stuvvion.stuvcommerce.saga.adapter.output.persistence.R2dbcCheckoutHealth
 import org.stuvvion.stuvcommerce.saga.adapter.output.persistence.R2dbcSagaRepository
 import org.stuvvion.stuvcommerce.saga.application.service.CheckoutService
 import org.stuvvion.stuvcommerce.saga.application.service.SagaOrchestrator
@@ -161,4 +168,13 @@ class CommerceWiringConfig {
     ) = CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, payments, carts, customers, tx, clock)
 
     @Bean fun sagaRecoveryScheduler(checkout: CheckoutService, @Value("\${stuvcommerce.saga.recovery-batch:20}") batch: Int) = SagaRecoveryScheduler(checkout, batch)
+
+    // ---- Observabilidad ----
+    @Bean fun paymentHealth(db: DatabaseClient) = R2dbcPaymentHealth(db)
+    @Bean fun requestLogBuffer(db: DatabaseClient) = RequestLogBuffer(R2dbcRequestLogRepository(db))
+    @Bean fun requestLogFilter(buffer: RequestLogBuffer, clock: Clock) = RequestLogFilter(buffer, clock)
+    @Bean fun requestLogScheduler(buffer: RequestLogBuffer, clock: Clock, @Value("\${stuvcommerce.observability.retention:P60D}") retention: Duration) =
+        RequestLogScheduler(buffer, retention, clock)
+    @Bean fun observabilityService(db: DatabaseClient, health: R2dbcPaymentHealth, payments: PaymentService, clock: Clock) =
+        ObservabilityService(R2dbcRequestLogRepository(db), R2dbcCheckoutHealth(db), health, payments, clock)
 }

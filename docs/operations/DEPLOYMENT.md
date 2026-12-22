@@ -4,7 +4,7 @@
 JDK 25 (parametrizable `JAVA_VERSION`), PostgreSQL 17 con TLS (dos roles: migrador y aplicación), Management accesible, proxy inverso con TLS y límites de tasa/tamaño (Caddy), Prometheus (opcional), contenedor.
 
 ## Variables (solo nombres; los valores van en el gestor de secretos)
-`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATOR_USER`, `DB_MIGRATOR_PASSWORD`, `MANAGEMENT_API_URL`, `MANAGEMENT_JWKS_URI`, `MANAGEMENT_TOKEN_URL`, `MANAGEMENT_CLIENT_ID`, `MANAGEMENT_CLIENT_SECRET`, `MANAGEMENT_APP_KEY`, `TENANT_JWT_ISSUER`, `CORS_ALLOWED_ORIGINS`, `METRICS_USER`, `METRICS_PASSWORD`, `PAYMENTS_GATEWAY`, `API_DOCS_ENABLED` (**false** en producción), `PORT` (8080), `SPRING_PROFILES_ACTIVE=prod`.
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATOR_USER`, `DB_MIGRATOR_PASSWORD`, `MANAGEMENT_API_URL`, `MANAGEMENT_JWKS_URI`, `MANAGEMENT_TOKEN_URL`, `MANAGEMENT_CLIENT_ID`, `MANAGEMENT_CLIENT_SECRET`, `MANAGEMENT_APP_KEY`, `TENANT_JWT_ISSUER`, `CORS_ALLOWED_ORIGINS`, `METRICS_USER`, `METRICS_PASSWORD`, `PAYMENTS_GATEWAY`, `OBSERVABILITY_RETENTION` (opcional, `P60D`), `API_DOCS_ENABLED` (**false** en producción), `PORT` (8080), `SPRING_PROFILES_ACTIVE=prod`.
 
 ## Pasos
 1. En Management: crear la cuenta de servicio `stuvvion-stuvcommerce` (scopes `entitlements:read usage:write`, `appKey=stuvcommerce`) y publicar los planes de Commerce.

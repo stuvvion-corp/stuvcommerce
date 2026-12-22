@@ -43,6 +43,7 @@ Respuestas de ambos: `201` completado · `202` en curso o en revisión (consulta
 | Pedidos | `GET /orders?email=` (paginado) · `GET /orders/{id}` |
 | Tiendas | `GET /stores` · `GET /stores/{id}` · `POST /stores` `{ "code", "name", "defaultCurrency", "defaultLocale", "timezone" }` · `PATCH /stores/{id}` (cualquier subconjunto de `name`, `defaultCurrency`, `defaultLocale`, `timezone`, `active`; el `code` es inmutable). `402` si el plan no permite más tiendas (`ecommerce.stores.max`, por defecto 1) · `409` código repetido |
 | Claves de tienda | `GET /store-keys` · `POST /store-keys` `{ "label": "…", "storeId": "<opcional>" }` · `DELETE /store-keys/{id}`. Con `storeId` la clave solo da acceso a esa tienda y deja de funcionar si la tienda se desactiva |
+| Observabilidad (solo `OWNER`) | `GET /observability/overview?period=` (`24h`, `7d` por defecto, `30d`): compras completadas, fallidas y su motivo, tiempo hasta confirmar, pagos y rechazos, avisos de Nuvei, uso de la API y lo que necesita atención · `GET /observability/requests?period=&status=&before=&limit=` (`status`: un código o una clase como `5xx`) |
 | Checkouts atascados | `GET /checkouts/stuck` · `GET /checkouts/{id}/history` · `POST /checkouts/{id}/resume` |
 
 ## Cobro con Nuvei
@@ -52,6 +53,8 @@ Códigos del aviso (los define Paymentez): `200` recibido · `203` firma inváli
 
 ## Errores
 Hoy: `{ "code": "...", "message": "..." }` con códigos HTTP coherentes (400/401/403/404/409/422). **Objetivo (Fase 2)**: RFC 9457 `application/problem+json` conservando `code`, más `traceId`. Cualquier cambio será aditivo.
+
+Toda respuesta a una petición identificada (clave de tienda o token válidos) lleva `X-Request-Id`, con el que se encuentra en el registro de peticiones. El registro guarda método, patrón de la ruta, código, duración, código de error y `User-Agent`; nunca cuerpos, IP ni la ruta real. Se borra a los 60 días (`OBSERVABILITY_RETENTION`, duración ISO-8601).
 
 ## Operación
 `GET /actuator/health` (liveness/readiness en `/health/liveness|readiness`) · `GET /actuator/prometheus` (basic auth, rol `METRICS`) · OpenAPI/Swagger **solo** con `API_DOCS_ENABLED=true` (nunca en producción): `GET /v3/api-docs`, `/swagger-ui.html`.

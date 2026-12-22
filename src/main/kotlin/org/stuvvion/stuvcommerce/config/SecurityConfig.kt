@@ -34,6 +34,7 @@ import org.springframework.security.web.server.util.matcher.ServerWebExchangeMat
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.reactive.CorsConfigurationSource
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource
+import org.stuvvion.stuvcommerce.shared.adapter.input.web.REQUEST_ID_HEADER
 import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.CUSTOMER_TOKEN_HEADER
 import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.StoreKeyAuthentication
 import org.stuvvion.stuvcommerce.storefront.api.StoreKeyDirectory
@@ -83,6 +84,7 @@ class SecurityConfig {
             allowedOrigins = origins.filter { it.isNotBlank() }
             allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
             allowedHeaders = listOf("X-Store-Key", CUSTOMER_TOKEN_HEADER, "Idempotency-Key", "Content-Type")
+            exposedHeaders = listOf(REQUEST_ID_HEADER)
             maxAge = 600
         }
         val source: CorsConfigurationSource = UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/store/**", cors) }
@@ -102,6 +104,7 @@ class SecurityConfig {
             allowedOrigins = origins.filter { it.isNotBlank() }
             allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
             allowedHeaders = listOf("Authorization", "Content-Type", "Idempotency-Key")
+            exposedHeaders = listOf(REQUEST_ID_HEADER)
             maxAge = 600
         }
         val source: CorsConfigurationSource = UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/api/**", cors) }
