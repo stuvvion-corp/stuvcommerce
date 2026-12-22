@@ -8,6 +8,18 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.Size
 
+/**
+ * Compra de un carrito. `customerEmail` es obligatorio sin sesión (con sesión se ignora). Dirección: `address`, o `savedAddressId` con sesión.
+ * `expectedTotalCents` es el `subtotalCents` que se mostró: si el precio cambió, responde 409 `price_changed` y no se cobra.
+ */
+data class CartCheckoutRequest(
+    @field:Email @field:Size(max = 254) val customerEmail: String? = null,
+    @field:Valid val address: AddressRequest? = null,
+    val savedAddressId: java.util.UUID? = null,
+    @field:NotBlank @field:Size(max = 200) val paymentToken: String,
+    @field:Min(0) val expectedTotalCents: Long,
+)
+
 data class CheckoutLineRequest(@field:NotBlank @field:Size(max = 64) val sku: String, @field:Min(1) @field:Max(1000) val quantity: Int)
 
 data class AddressRequest(

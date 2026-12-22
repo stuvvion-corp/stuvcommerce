@@ -13,6 +13,7 @@ import org.stuvvion.stuvcommerce.shared.domain.EntitlementException
 import org.stuvvion.stuvcommerce.shared.domain.ForbiddenOperationException
 import org.stuvvion.stuvcommerce.shared.domain.InvalidInputException
 import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
+import org.stuvvion.stuvcommerce.shared.domain.UnauthenticatedException
 
 /** Traduce errores de negocio a HTTP. Los errores inesperados devuelven un mensaje genérico (nada interno se filtra) y se registran solo por tipo. */
 @RestControllerAdvice
@@ -24,6 +25,7 @@ class ApiExceptionHandler {
     @ExceptionHandler(NotFoundException::class) fun nf(e: NotFoundException) = r(HttpStatus.NOT_FOUND, "not_found", e.message ?: "not found")
     @ExceptionHandler(ConflictException::class) fun cf(e: ConflictException) = r(HttpStatus.CONFLICT, "conflict", e.message ?: "conflict")
     @ExceptionHandler(InvalidInputException::class) fun bad(e: InvalidInputException) = r(HttpStatus.BAD_REQUEST, "invalid_input", e.message ?: "invalid input")
+    @ExceptionHandler(UnauthenticatedException::class) fun un(e: UnauthenticatedException) = r(HttpStatus.UNAUTHORIZED, "unauthenticated", e.message ?: "sign in required")
     @ExceptionHandler(ForbiddenOperationException::class) fun fo(e: ForbiddenOperationException) = r(HttpStatus.FORBIDDEN, "forbidden", e.message ?: "forbidden")
     @ExceptionHandler(EntitlementException::class) fun en(e: EntitlementException) = r(HttpStatus.PAYMENT_REQUIRED, "subscription_required", e.message ?: "subscription does not allow this")
     @ExceptionHandler(WebExchangeBindException::class) fun bind(e: WebExchangeBindException) =

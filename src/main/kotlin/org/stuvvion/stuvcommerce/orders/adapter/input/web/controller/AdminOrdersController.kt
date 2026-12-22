@@ -14,8 +14,10 @@ import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.organizationI
 @RequestMapping("/api/v1/admin/orders")
 class AdminOrdersController(private val orders: QueryOrders) {
     @GetMapping
-    suspend fun list(auth: Authentication, @RequestParam(defaultValue = "50") limit: Int, @RequestParam(required = false) before: Instant?): OrderPageResponse {
-        val items = orders.list(auth.organizationId(), limit, before)
+    suspend fun list(
+        auth: Authentication, @RequestParam(defaultValue = "50") limit: Int, @RequestParam(required = false) before: Instant?, @RequestParam(required = false) email: String?,
+    ): OrderPageResponse {
+        val items = orders.list(auth.organizationId(), limit, before, email)
         return OrderPageResponse(items.map { it.toResponse() }, if (items.size == limit.coerceIn(1, 200)) items.last().createdAt else null)
     }
 

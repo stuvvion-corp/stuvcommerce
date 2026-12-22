@@ -21,10 +21,10 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
 
     override suspend fun insertIfAbsent(order: Order): Order {
         val n = db.sql(
-            "INSERT INTO orders_order (id, org_id, ref, status, customer_email, currency, total_cents, cancel_reason, created_at, updated_at) " +
-                    "VALUES (:id,:org,:ref,:st,:em,:cur,:tot,NULL,:at,:at) ON CONFLICT (org_id, ref) DO NOTHING",
+            "INSERT INTO orders_order (id, org_id, ref, status, customer_email, currency, total_cents, cancel_reason, customer_id, created_at, updated_at) " +
+                    "VALUES (:id,:org,:ref,:st,:em,:cur,:tot,NULL,:cust,:at,:at) ON CONFLICT (org_id, ref) DO NOTHING",
         ).bind("id", order.id).bind("org", order.organizationId).bind("ref", order.ref).bind("st", order.status.name).bind("em", order.customerEmail)
-            .bind("cur", order.currency).bind("tot", order.totalCents).bind("at", order.createdAt.utc()).fetch().awaitRowsUpdated()
+            .bind("cur", order.currency).bind("tot", order.totalCents).bindOrNull("cust", order.customerId, UUID::class.java).bind("at", order.createdAt.utc()).fetch().awaitRowsUpdated()
         if (n == 1L) order.lines.forEach { l ->
             db.sql("INSERT INTO orders_line (order_id, sku, name, quantity, unit_cents) VALUES (:o,:sku,:n,:q,:u)")
                 .bind("o", order.id).bind("sku", l.sku).bind("n", l.name).bind("q", l.quantity).bind("u", l.unitCents).fetch().awaitRowsUpdated()
@@ -38,9 +38,11 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
     override suspend fun find(org: UUID, id: UUID): Order? =
         db.sql("SELECT * FROM orders_order WHERE org_id = :org AND id = :id").bind("org", org).bind("id", id).map { r, _ -> r.toOrder() }.awaitOneOrNull()?.withLines()
 
-    override suspend fun list(org: UUID, limit: Int, before: Instant?): List<Order> =
-        db.sql("SELECT * FROM orders_order WHERE org_id = :org AND (CAST(:before AS timestamptz) IS NULL OR created_at < :before) ORDER BY created_at DESC LIMIT :limit")
+    override suspend fun list(org: UUID, limit: Int, before: Instant?, email: String?, customerId: UUID?): List<Order> =
+        db.sql("SELECT * FROM orders_order WHERE org_id = :org AND (CAST(:before AS timestamptz) IS NULL OR created_at < :before) " +
+                "AND (CAST(:em AS text) IS NULL OR customer_email = :em) AND (CAST(:cust AS uuid) IS NULL OR customer_id = :cust) ORDER BY created_at DESC LIMIT :limit")
             .bind("org", org).bind("limit", limit).bindOrNull("before", before?.utc(), java.time.OffsetDateTime::class.java)
+            .bindOrNull("em", email, String::class.java).bindOrNull("cust", customerId, UUID::class.java)
             .map { r, _ -> r.toOrder() }.flow().toList().map { it.withLines() }
 
     override suspend fun transition(org: UUID, ref: UUID, from: String, to: String, reason: String?, now: Instant): Boolean =
@@ -62,6 +64,6 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
     private fun Readable.toOrder() = Order(
         get("id", UUID::class.java)!!, get("org_id", UUID::class.java)!!, get("ref", UUID::class.java)!!, OrderStatus.valueOf(get("status", String::class.java)!!),
         get("customer_email", String::class.java)!!, get("currency", String::class.java)!!.trim(), get("total_cents", Long::class.javaObjectType)!!,
-        get("cancel_reason", String::class.java), emptyList(), instant("created_at")!!, instant("updated_at")!!,
+        get("cancel_reason", String::class.java), emptyList(), instant("created_at")!!, instant("updated_at")!!, get("customer_id", UUID::class.java),
     )
 }

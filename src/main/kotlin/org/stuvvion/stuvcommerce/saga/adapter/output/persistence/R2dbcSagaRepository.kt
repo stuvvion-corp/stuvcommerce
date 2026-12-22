@@ -22,11 +22,11 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
 
     override suspend fun insertIfAbsent(state: SagaState): Pair<SagaState, Boolean> {
         val n = db.sql(
-            "INSERT INTO saga_instance (id, org_id, idempotency_key, status, cursor_pos, attempts, next_attempt_at, failure_reason, resume_status, customer_email, currency, payment_token, " +
+            "INSERT INTO saga_instance (id, org_id, idempotency_key, status, cursor_pos, attempts, next_attempt_at, failure_reason, resume_status, customer_email, customer_id, currency, payment_token, " +
                     "ship_recipient, ship_line1, ship_city, ship_postal_code, ship_country, version, created_at, updated_at) " +
-                    "VALUES (:id,:org,:ik,:st,0,0,:next,NULL,NULL,:em,:cur,:tok,:rc,:l1,:ci,:pc,:co,0,:at,:at) ON CONFLICT (org_id, idempotency_key) DO NOTHING",
+                    "VALUES (:id,:org,:ik,:st,0,0,:next,NULL,NULL,:em,:cust,:cur,:tok,:rc,:l1,:ci,:pc,:co,0,:at,:at) ON CONFLICT (org_id, idempotency_key) DO NOTHING",
         ).bind("id", state.id).bind("org", state.organizationId).bind("ik", state.idempotencyKey).bind("st", state.status.name).bind("next", state.nextAttemptAt.utc())
-            .bind("em", state.customerEmail).bind("cur", state.currency).bindOrNull("tok", state.paymentToken, String::class.java)
+            .bind("em", state.customerEmail).bindOrNull("cust", state.customerId, UUID::class.java).bind("cur", state.currency).bindOrNull("tok", state.paymentToken, String::class.java)
             .bind("rc", state.address.recipient).bind("l1", state.address.line1).bind("ci", state.address.city).bind("pc", state.address.postalCode).bind("co", state.address.country)
             .bind("at", state.createdAt.utc()).fetch().awaitRowsUpdated()
         if (n == 1L) state.lines.forEach {
@@ -88,5 +88,6 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
         currency = get("currency", String::class.java)!!.trim(), paymentToken = get("payment_token", String::class.java),
         address = SagaAddress(get("ship_recipient", String::class.java)!!, get("ship_line1", String::class.java)!!, get("ship_city", String::class.java)!!, get("ship_postal_code", String::class.java)!!, get("ship_country", String::class.java)!!.trim()),
         lines = emptyList(), version = get("version", Long::class.javaObjectType)!!, createdAt = instant("created_at")!!, updatedAt = instant("updated_at")!!,
+        customerId = get("customer_id", UUID::class.java),
     )
 }

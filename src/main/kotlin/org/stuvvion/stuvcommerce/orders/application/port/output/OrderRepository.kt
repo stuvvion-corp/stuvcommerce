@@ -9,7 +9,7 @@ interface OrderRepository {
     suspend fun insertIfAbsent(order: Order): Order
     suspend fun findByRef(org: UUID, ref: UUID): Order?
     suspend fun find(org: UUID, id: UUID): Order?
-    suspend fun list(org: UUID, limit: Int, before: Instant?): List<Order>
+    suspend fun list(org: UUID, limit: Int, before: Instant?, email: String? = null, customerId: UUID? = null): List<Order>
     suspend fun transition(org: UUID, ref: UUID, from: String, to: String, reason: String?, now: Instant): Boolean
     suspend fun countSince(org: UUID, since: Instant): Long
 }

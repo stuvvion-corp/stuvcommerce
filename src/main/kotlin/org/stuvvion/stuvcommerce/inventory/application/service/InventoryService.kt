@@ -39,6 +39,9 @@ class InventoryService(
         tx.inTransaction { repo.reservedSkus(organizationId, ref).sorted().forEach { repo.commitOne(organizationId, ref, it) } }
     }
 
+    override suspend fun available(organizationId: UUID, skus: Collection<String>): Map<String, Long> =
+        skus.toSet().associateWith { sku -> repo.find(organizationId, sku)?.let { it.onHand - it.reserved } ?: 0L }
+
     override suspend fun setOnHand(organizationId: UUID, sku: String, onHand: Long): StockLevel {
         if (onHand < 0) throw InvalidInputException("onHand must not be negative")
         val key = sku.trim().uppercase()

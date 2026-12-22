@@ -1,6 +1,8 @@
 package org.stuvvion.stuvcommerce.saga.application.service.handler
 
+import org.stuvvion.stuvcommerce.carts.api.CartsApi
 import org.stuvvion.stuvcommerce.catalog.api.CatalogApi
+import org.stuvvion.stuvcommerce.customers.api.CustomersApi
 import org.stuvvion.stuvcommerce.inventory.api.InventoryApi
 import org.stuvvion.stuvcommerce.inventory.api.ReserveResult
 import org.stuvvion.stuvcommerce.inventory.api.StockLine
@@ -17,14 +19,19 @@ import org.stuvvion.stuvcommerce.shipping.api.ShippingApi
 
 // Cada handler habla SOLO con la `api` de otro contexto. Ejecutar y compensar son idempotentes: la saga puede repetirlos tras un fallo.
 
-class ReserveStockHandler(private val inventory: InventoryApi) : SagaStepHandler {
+class ReserveStockHandler(private val inventory: InventoryApi, private val carts: CartsApi) : SagaStepHandler {
     override val step = SagaStep.RESERVE_STOCK
     override suspend fun execute(saga: SagaState): StepResult =
         when (val r = inventory.reserve(saga.organizationId, saga.id, saga.lines.map { StockLine(it.sku, it.quantity) })) {
             is ReserveResult.Reserved -> StepResult.Done
             is ReserveResult.Insufficient -> StepResult.Fail("out_of_stock:${r.sku}")
         }
-    override suspend fun compensate(saga: SagaState): StepResult { inventory.release(saga.organizationId, saga.id); return StepResult.Done }
+    /** Última compensación en ejecutarse: aquí ya no hay cobro ni pedido vivos, así que el carrito puede volver a usarse. */
+    override suspend fun compensate(saga: SagaState): StepResult {
+        inventory.release(saga.organizationId, saga.id)
+        carts.reopen(saga.organizationId, saga.id)
+        return StepResult.Done
+    }
 }
 
 class CreateOrderHandler(private val catalog: CatalogApi, private val orders: OrdersApi) : SagaStepHandler {
@@ -36,7 +43,7 @@ class CreateOrderHandler(private val catalog: CatalogApi, private val orders: Or
             if (p.currency != saga.currency) return StepResult.Fail("currency_mismatch:${l.sku}")
             priced += PricedLine(p.sku, p.name, l.quantity, p.unitCents)
         }
-        orders.createPending(saga.organizationId, saga.id, saga.customerEmail, saga.currency, priced)
+        orders.createPending(saga.organizationId, saga.id, saga.customerEmail, saga.currency, priced, saga.customerId)
         return StepResult.Done
     }
     override suspend fun compensate(saga: SagaState): StepResult { orders.cancel(saga.organizationId, saga.id, saga.failureReason ?: "checkout_failed"); return StepResult.Done }
@@ -47,10 +54,11 @@ class ChargePaymentHandler(private val orders: OrdersApi, private val payments: 
     override suspend fun execute(saga: SagaState): StepResult {
         val order = orders.summary(saga.organizationId, saga.id) ?: return StepResult.Retry("order_missing")
         val token = saga.paymentToken ?: return StepResult.Fail("missing_payment_token")
-        return when (val r = payments.charge(saga.organizationId, saga.id, order.id, order.totalCents, order.currency, token)) {
+        return when (val r = payments.charge(saga.organizationId, saga.id, order.id, order.totalCents, order.currency, token, saga.customerEmail)) {
             is ChargeResult.Captured -> StepResult.Done
             is ChargeResult.Declined -> StepResult.Fail("payment_declined")
             is ChargeResult.Unavailable -> StepResult.Retry("payment_gateway_unavailable")
+            is ChargeResult.Unconfirmed -> StepResult.Retry("payment_unconfirmed")
         }
     }
     override suspend fun compensate(saga: SagaState): StepResult =
@@ -69,11 +77,15 @@ class CreateShipmentHandler(private val orders: OrdersApi, private val shipping:
 }
 
 /** Último paso: confirma. No puede fallar por negocio (solo reintentarse); por eso va al final. */
-class FinalizeHandler(private val inventory: InventoryApi, private val orders: OrdersApi) : SagaStepHandler {
+class FinalizeHandler(
+    private val inventory: InventoryApi, private val orders: OrdersApi, private val carts: CartsApi, private val customers: CustomersApi,
+) : SagaStepHandler {
     override val step = SagaStep.FINALIZE
     override suspend fun execute(saga: SagaState): StepResult {
         inventory.commit(saga.organizationId, saga.id)
         orders.confirm(saga.organizationId, saga.id)
+        carts.convert(saga.organizationId, saga.id)
+        if (saga.customerId == null) customers.recordGuest(saga.organizationId, saga.customerEmail, saga.address.recipient)
         return StepResult.Done
     }
     override suspend fun compensate(saga: SagaState): StepResult = StepResult.Done

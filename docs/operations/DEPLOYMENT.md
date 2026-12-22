@@ -23,7 +23,7 @@ PITR o `pg_dump --format=custom` cifrado diario, retención 14 d + 8 sem + 6 mes
 | Checkouts en `UNDER_REVIEW` | Pasarela caída o fallo de compensación | `GET /api/v1/admin/checkouts/stuck` → revisar historial → corregir causa → `POST …/{id}/resume` |
 | Todas las ventas denegadas | Management inaccesible > gracia, o suscripción inactiva | Verificar Management y la cuenta de servicio; ver ADR-005 |
 | El outbox crece | Relé detenido o Management rechaza `usage/events` | Logs del relé; los eventos se reintentan; `outbox_pending` |
-| App no arranca | `PAYMENTS_GATEWAY` ≠ `sandbox` sin adaptador real, o JWKS inaccesible | Revisar variables y red |
+| App no arranca | `PAYMENTS_GATEWAY` distinto de `sandbox` o `nuvei`, `nuvei` sin una `PAYMENTS_CREDENTIALS_KEY` válida (32 bytes en base64), o JWKS inaccesible | Revisar variables y red |
 | Sobreventa sospechada | — | No debe ocurrir (`CHECK` en BD); revisar `inventory_reservation` y abrir incidente |
 
 ## Pendiente

@@ -6,36 +6,57 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.*
+import org.stuvvion.stuvcommerce.saga.adapter.input.web.dto.request.AddressRequest
+import org.stuvvion.stuvcommerce.saga.adapter.input.web.dto.request.CartCheckoutRequest
 import org.stuvvion.stuvcommerce.saga.adapter.input.web.dto.request.CheckoutRequest
 import org.stuvvion.stuvcommerce.saga.adapter.input.web.dto.response.CheckoutResponse
 import org.stuvvion.stuvcommerce.saga.adapter.input.web.dto.response.toResponse
+import org.stuvvion.stuvcommerce.saga.application.port.input.CartCheckoutCommand
 import org.stuvvion.stuvcommerce.saga.application.port.input.CheckoutCommand
+import org.stuvvion.stuvcommerce.saga.application.port.input.CheckoutView
 import org.stuvvion.stuvcommerce.saga.application.port.input.QueryCheckout
 import org.stuvvion.stuvcommerce.saga.application.port.input.StartCheckout
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaAddress
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaLine
+import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.CUSTOMER_TOKEN_HEADER
 import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.organizationId
 
 /** API pública de la tienda (clave `X-Store-Key`). `Idempotency-Key` es OBLIGATORIA: reintentar con la misma clave nunca duplica el pedido ni el cobro. */
 @RestController
-@RequestMapping("/store/v1/checkouts")
+@RequestMapping("/store/v1")
 class StorefrontCheckoutController(private val start: StartCheckout, private val query: QueryCheckout) {
 
-    @PostMapping
+    @PostMapping("/checkouts")
     suspend fun checkout(auth: Authentication, @RequestHeader("Idempotency-Key") key: String, @Valid @RequestBody body: CheckoutRequest): ResponseEntity<CheckoutResponse> {
         val view = start.start(
             CheckoutCommand(
                 auth.organizationId(), key.trim(), body.customerEmail.trim().lowercase(), body.currency.uppercase(),
                 body.lines.map { SagaLine(it.sku.trim().uppercase(), it.quantity) },
-                SagaAddress(body.address.recipient.trim(), body.address.line1.trim(), body.address.city.trim(), body.address.postalCode.trim(), body.address.country.uppercase()),
-                body.paymentToken,
+                body.address.toDomain(), body.paymentToken,
             ),
         )
-        // 201 si terminó bien; 202 si sigue en curso (consultar GET); 422 si falló y se revirtió; 202 si está en revisión.
+        return respond(view)
+    }
+
+    /** Paga un carrito. Mientras la compra está en curso el carrito no se edita ni admite otro pago; si falla, vuelve a quedar abierto. */
+    @PostMapping("/carts/{cartId}/checkout")
+    suspend fun checkoutCart(
+        auth: Authentication, @RequestHeader("Idempotency-Key") key: String, @RequestHeader(CUSTOMER_TOKEN_HEADER, required = false) token: String?,
+        @PathVariable cartId: UUID, @Valid @RequestBody body: CartCheckoutRequest,
+    ): ResponseEntity<CheckoutResponse> = respond(
+        start.startFromCart(
+            CartCheckoutCommand(auth.organizationId(), key.trim(), cartId, token, body.customerEmail, body.address?.toDomain(), body.savedAddressId, body.paymentToken, body.expectedTotalCents),
+        ),
+    )
+
+    @GetMapping("/checkouts/{id}")
+    suspend fun get(auth: Authentication, @PathVariable id: UUID): CheckoutResponse = query.get(auth.organizationId(), id).toResponse()
+
+    /** 201 si terminó bien; 202 si sigue en curso (consultar GET) o está en revisión; 422 si falló y se revirtió. */
+    private fun respond(view: CheckoutView): ResponseEntity<CheckoutResponse> {
         val status = when (view.status) { "COMPLETED" -> HttpStatus.CREATED; "FAILED" -> HttpStatus.UNPROCESSABLE_ENTITY; else -> HttpStatus.ACCEPTED }
         return ResponseEntity.status(status).body(view.toResponse())
     }
 
-    @GetMapping("/{id}")
-    suspend fun get(auth: Authentication, @PathVariable id: UUID): CheckoutResponse = query.get(auth.organizationId(), id).toResponse()
+    private fun AddressRequest.toDomain() = SagaAddress(recipient.trim(), line1.trim(), city.trim(), postalCode.trim(), country.uppercase())
 }

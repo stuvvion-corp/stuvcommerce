@@ -14,4 +14,6 @@ interface InventoryApi {
     suspend fun reserve(organizationId: UUID, ref: UUID, lines: List<StockLine>): ReserveResult
     suspend fun release(organizationId: UUID, ref: UUID)
     suspend fun commit(organizationId: UUID, ref: UUID)
+    /** Unidades libres (existencias menos reservas) por SKU. Un SKU sin existencias registradas vale 0. */
+    suspend fun available(organizationId: UUID, skus: Collection<String>): Map<String, Long>
 }
