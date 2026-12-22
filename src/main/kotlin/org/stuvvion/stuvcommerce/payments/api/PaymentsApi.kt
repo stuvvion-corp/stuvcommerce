@@ -6,13 +6,22 @@ sealed interface ChargeResult {
     data class Captured(val gatewayRef: String) : ChargeResult
     /** Rechazo definitivo (tarjeta declinada…): no se reintenta; la saga compensa. */
     data class Declined(val reason: String) : ChargeResult
-    /** Fallo transitorio (pasarela caída, timeout): se reintenta con la misma clave de idempotencia. */
+    /** La pasarela no llegó a procesar el cobro: es seguro volver a intentarlo. */
     data class Unavailable(val reason: String) : ChargeResult
+    /** Pudo haberse cobrado y aún no se sabe: se consulta o se espera el aviso, pero NUNCA se vuelve a cobrar. */
+    data object Unconfirmed : ChargeResult
 }
 
 interface PaymentsApi {
-    /** Idempotente por (organización, ref): la misma `ref` es la clave de idempotencia ante la pasarela. */
-    suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String): ChargeResult
+    /** ¿Puede cobrar esta organización? false si le falta configurar su cuenta en la pasarela. */
+    suspend fun ready(organizationId: UUID): Boolean
+    /** Idempotente por (organización, ref): repetir la llamada devuelve el mismo resultado y no cobra dos veces. */
+    suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String): ChargeResult
     /** Devuelve true si el pago queda reembolsado o nunca se capturó; false si hay que reintentar. */
     suspend fun refund(organizationId: UUID, ref: UUID): Boolean
+}
+
+/** Avisa a quien inició el cobro de que un pago sin confirmar ya tiene resultado. */
+interface PaymentOutcomeListener {
+    suspend fun onPaymentResolved(organizationId: UUID, ref: UUID)
 }

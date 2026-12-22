@@ -6,10 +6,18 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
+import org.stuvvion.stuvcommerce.carts.api.CartLineSnapshot
+import org.stuvvion.stuvcommerce.carts.api.CartSnapshot
+import org.stuvvion.stuvcommerce.carts.api.CartsApi
+import org.stuvvion.stuvcommerce.customers.api.CustomerRef
+import org.stuvvion.stuvcommerce.customers.api.CustomersApi
+import org.stuvvion.stuvcommerce.customers.api.SavedAddress
 import org.stuvvion.stuvcommerce.orders.api.OrderSummary
 import org.stuvvion.stuvcommerce.orders.api.OrdersApi
 import org.stuvvion.stuvcommerce.orders.api.PricedLine
 import org.stuvvion.stuvcommerce.outbox.api.OutboxApi
+import org.stuvvion.stuvcommerce.payments.api.ChargeResult
+import org.stuvvion.stuvcommerce.payments.api.PaymentsApi
 import org.stuvvion.stuvcommerce.saga.application.port.output.SagaRepository
 import org.stuvvion.stuvcommerce.saga.application.port.output.SagaStepHandler
 import org.stuvvion.stuvcommerce.saga.application.port.output.StepLogEntry
@@ -20,6 +28,7 @@ import org.stuvvion.stuvcommerce.saga.domain.model.SagaStatus
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaStep
 import org.stuvvion.stuvcommerce.saga.domain.model.StepResult
 import org.stuvvion.stuvcommerce.shared.application.port.output.TransactionRunner
+import org.stuvvion.stuvcommerce.shared.domain.UnauthenticatedException
 
 class MutableClock(private var now: Instant = Instant.parse("2026-11-25T10:00:00Z")) : Clock() {
     override fun getZone(): ZoneId = ZoneOffset.UTC
@@ -82,11 +91,35 @@ class ScriptedHandler(override val step: SagaStep, private val calls: MutableLis
 
 class FakeOrdersApi : OrdersApi {
     var count = 0L
-    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
+    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
     override suspend fun summary(organizationId: UUID, ref: UUID): OrderSummary? = null
     override suspend fun confirm(organizationId: UUID, ref: UUID) {}
     override suspend fun cancel(organizationId: UUID, ref: UUID, reason: String) {}
     override suspend fun countSince(organizationId: UUID, since: Instant) = count
+}
+
+class FakePaymentsApi : PaymentsApi {
+    var ready = true
+    override suspend fun ready(organizationId: UUID) = ready
+    override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String): ChargeResult = ChargeResult.Captured("t")
+    override suspend fun refund(organizationId: UUID, ref: UUID) = true
+}
+
+/** Carrito de un solo uso con contenido fijo; anota lo que se le pide. */
+class FakeCartsApi(var snapshot: CartSnapshot = CartSnapshot("USD", listOf(CartLineSnapshot("SKU-1", 2)), 2000)) : CartsApi {
+    val calls = mutableListOf<String>()
+    override suspend fun beginCheckout(organizationId: UUID, cartId: UUID, customerId: UUID?, checkoutId: UUID): CartSnapshot { calls += "begin"; return snapshot }
+    override suspend fun reopen(organizationId: UUID, checkoutId: UUID) { calls += "reopen" }
+    override suspend fun convert(organizationId: UUID, checkoutId: UUID) { calls += "convert" }
+}
+
+class FakeCustomersApi : CustomersApi {
+    val sessions = mutableMapOf<String, CustomerRef>()
+    val addresses = mutableMapOf<UUID, SavedAddress>()
+    override suspend fun authenticate(organizationId: UUID, token: String?): CustomerRef? =
+        if (token == null) null else sessions[token] ?: throw UnauthenticatedException("session expired")
+    override suspend fun address(organizationId: UUID, customerId: UUID, addressId: UUID) = addresses[addressId]
+    override suspend fun recordGuest(organizationId: UUID, email: String, name: String) {}
 }
 
 val ORG: UUID = UUID.fromString("11111111-1111-1111-1111-111111111111")

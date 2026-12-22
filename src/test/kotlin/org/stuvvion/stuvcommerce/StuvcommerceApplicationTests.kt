@@ -1,7 +1,12 @@
 package org.stuvvion.stuvcommerce
 
 import java.io.File
+import java.sql.DriverManager
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -10,6 +15,7 @@ import org.springframework.context.ApplicationContext
 import org.springframework.test.web.reactive.server.WebTestClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import org.stuvvion.stuvcommerce.storefront.application.service.StoreKeyService
 import org.stuvvion.stuvcommerce.support.TestDatabase
 
 /**
@@ -32,7 +38,8 @@ class StuvcommerceApplicationTests {
         val client = WebTestClient.bindToApplicationContext(context).build()   // incluye la cadena de seguridad real
         val json = client.get().uri("/v3/api-docs").exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
         File("build/openapi").mkdirs(); File("build/openapi/stuvcommerce.json").writeText(json)
-        for (path in listOf("/api/v1/admin/stores", "/api/v1/admin/stores/{id}", "/store/v1/store", "/api/v1/admin/products", "/store/v1/checkouts")) {
+        for (path in listOf("/api/v1/admin/stores", "/api/v1/admin/stores/{id}", "/store/v1/store", "/api/v1/admin/products", "/store/v1/checkouts",
+            "/store/v1/carts/{cartId}/checkout", "/store/v1/customers", "/api/v1/admin/customers", "/api/v1/admin/payments/nuvei", "/webhooks/nuvei/{organizationId}")) {
             assertTrue(json.contains("\"$path\""), "OpenAPI is missing $path")
         }
     }
@@ -50,8 +57,50 @@ class StuvcommerceApplicationTests {
             .exchange().expectStatus().isForbidden
     }
 
+    /** La API de la tienda por HTTP con la seguridad real: clave de tienda, sesión del comprador y errores. */
+    @Test
+    fun `a shopper opens a cart and an account over http`() {
+        val org = UUID.randomUUID()
+        val key = runBlocking { context.getBean(StoreKeyService::class.java).create(org, "web").rawKey }
+        val client = WebTestClient.bindToApplicationContext(context).build().mutate().defaultHeader("Content-Type", "application/json").build()
+        client.post().uri("/store/v1/carts").exchange().expectStatus().isUnauthorized
+        fun shop() = client.mutate().defaultHeader("X-Store-Key", key).build()
+        shop().post().uri("/store/v1/carts").exchange().expectStatus().isBadRequest     // clave de organización: hace falta la moneda
+        shop().post().uri("/store/v1/carts").bodyValue("""{"currency":"USD"}""").exchange().expectStatus().isCreated
+            .expectBody().jsonPath("$.status").isEqualTo("OPEN").jsonPath("$.readyForCheckout").isEqualTo(false)
+        shop().get().uri("/store/v1/customers/me").exchange().expectStatus().isUnauthorized.expectBody().jsonPath("$.code").isEqualTo("unauthenticated")
+        val body = shop().post().uri("/store/v1/customers").bodyValue("""{"email":"ana@example.com","name":"Ana","password":"una-clave-larga"}""")
+            .exchange().expectStatus().isCreated.expectBody(String::class.java).returnResult().responseBody!!
+        assertFalse(body.contains("una-clave-larga") || body.contains("$2a$"))
+        val token = Regex("\"token\":\"(scs_[^\"]+)\"").find(body)!!.groupValues[1]
+        shop().get().uri("/store/v1/customers/me").header("X-Customer-Token", token).exchange().expectStatus().isOk.expectBody().jsonPath("$.email").isEqualTo("ana@example.com")
+        shop().get().uri("/store/v1/customers/me/orders").header("X-Customer-Token", token).exchange().expectStatus().isOk
+        shop().get().uri("/store/v1/payment-config").exchange().expectStatus().isOk.expectBody().jsonPath("$.provider").isEqualTo("sandbox")
+    }
+
+    /** Los avisos de la pasarela entran sin sesión, pero sin firma válida no hacen nada (203 es el código que espera Nuvei). */
+    @Test
+    fun `an unsigned payment notification is refused`() {
+        val client = WebTestClient.bindToApplicationContext(context).build()
+        client.post().uri("/webhooks/nuvei/${UUID.randomUUID()}").header("Content-Type", "application/json").bodyValue("{}").exchange().expectStatus().isEqualTo(203)
+        client.get().uri("/webhooks/nuvei/${UUID.randomUUID()}").exchange().expectStatus().isUnauthorized
+    }
+
+    /** El rol de la aplicación solo puede borrar donde hace falta. */
+    @Test
+    fun `the application role can delete only cart items and addresses`() {
+        DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c ->
+            val rs = c.createStatement().executeQuery("SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND has_table_privilege('stuvcommerce_app', oid, 'DELETE') ORDER BY 1")
+            assertEquals(listOf("cart_item", "customers_address"), buildList { while (rs.next()) add(rs.getString(1)) })
+        }
+    }
+
     companion object {
-        private val pg = TestDatabase.start("postgres:17-alpine")
+        private val pg = TestDatabase.start("postgres:17-alpine").also {
+            DriverManager.getConnection(it.jdbcUrl, it.user, it.password).use { c ->
+                c.createStatement().execute("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stuvcommerce_app') THEN CREATE ROLE stuvcommerce_app; END IF; END $$")
+            }
+        }
 
         @JvmStatic
         @DynamicPropertySource

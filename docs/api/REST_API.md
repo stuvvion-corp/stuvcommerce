@@ -3,7 +3,7 @@
 Base: `https://<host>`. Dos familias, dos esquemas de autenticación. Formato JSON UTF-8. Los DTO no exponen entidades de BD.
 
 ## Tienda — `/store/v1` (clave de tienda)
-Cabecera `X-Store-Key: sck_…` (una por tienda/organización; se crea en el panel y se muestra una vez). CORS: solo los orígenes de `CORS_ALLOWED_ORIGINS`; métodos `GET, POST, OPTIONS`.
+Cabecera `X-Store-Key: sck_…` (una por tienda/organización; se crea en el panel y se muestra una vez). CORS: solo los orígenes de `CORS_ALLOWED_ORIGINS`; métodos `GET, POST, PUT, PATCH, DELETE, OPTIONS`. Lo propio de un comprador exige además `X-Customer-Token: scs_…` (se obtiene al registrarse o iniciar sesión; 30 días). Un token inválido responde `401`, nunca se trata como invitado.
 
 | Método y ruta | Descripción |
 |---|---|
@@ -11,6 +11,14 @@ Cabecera `X-Store-Key: sck_…` (una por tienda/organización; se crea en el pan
 | `GET /store/v1/products` | Productos activos de la organización |
 | `POST /store/v1/checkouts` | Inicia un checkout (**cabecera `Idempotency-Key` obligatoria**) |
 | `GET /store/v1/checkouts/{id}` | Estado del checkout |
+| `POST /store/v1/carts` `{ "currency"? }` | Abre un carrito (con sesión devuelve el que ya tenga abierto). La moneda es opcional si la clave es de una tienda |
+| `GET /store/v1/carts/{id}` | Carrito con precios y disponibilidad vigentes; `issue` por línea y `readyForCheckout` |
+| `PUT /store/v1/carts/{id}/items/{sku}` `{ "quantity": n }` · `DELETE …/{sku}` | **Fija** la cantidad (0 = quitar). Idempotente |
+| `POST /store/v1/carts/{id}/claim` | Tras iniciar sesión: pasa el carrito anónimo al comprador o lo suma al que tenía |
+| `POST /store/v1/carts/{id}/checkout` | Paga el carrito (**`Idempotency-Key` obligatoria**) |
+| `GET /store/v1/payment-config` | Pasarela y claves públicas para tokenizar la tarjeta. `404` si la tienda aún no puede cobrar |
+| `POST /store/v1/customers` · `POST`/`DELETE /store/v1/customers/sessions` | Registro, inicio y cierre de sesión. 5 contraseñas erróneas bloquean la cuenta 15 min |
+| `GET`/`PATCH /store/v1/customers/me` · `/me/addresses` (`GET`, `POST`, `PUT /{id}`, `DELETE /{id}`) · `GET /me/orders` | Cuenta, direcciones y pedidos hechos con sesión |
 
 Cuerpo de `POST /checkouts`:
 ```json
@@ -19,7 +27,9 @@ Cuerpo de `POST /checkouts`:
   "address": { "recipient": "Ana Pérez", "line1": "Av. Principal 123", "city": "Quito", "postalCode": "170150", "country": "EC" },
   "paymentToken": "<token opaco de la pasarela>" }
 ```
-Respuestas: `201` completado · `202` en curso o en revisión (consultar el `GET`) · `422` falló y se revirtió · `401` clave inválida · `400` validación · `429/503` límites. Estados visibles: `PROCESSING`, `ROLLING_BACK`, `COMPLETED`, `FAILED`, `UNDER_REVIEW`. Repetir la misma `Idempotency-Key` devuelve la misma saga; nunca duplica pedido ni cobro.
+Cuerpo de `POST /carts/{id}/checkout`: `customerEmail` (solo invitados), `address` **o** `savedAddressId` (con sesión), `paymentToken` y `expectedTotalCents` (el `subtotalCents` mostrado). Si el precio cambió responde `409 price_changed` y no cobra. Mientras hay un pago en curso el carrito no se edita ni admite otro (`409`); si falla, vuelve a quedar abierto.
+
+Respuestas de ambos: `201` completado · `202` en curso o en revisión (consultar el `GET`) · `422` falló y se revirtió · `401` clave inválida · `400` validación · `429/503` límites. Estados visibles: `PROCESSING`, `ROLLING_BACK`, `COMPLETED`, `FAILED`, `UNDER_REVIEW`. Repetir la misma `Idempotency-Key` devuelve la misma saga; nunca duplica pedido ni cobro.
 
 ## Panel — `/api/v1/admin` (JWT de cliente de Management)
 `Authorization: Bearer <token>` (RS256, issuer `TENANT_JWT_ISSUER`, claims `org_id` y `role`). Lectura: cualquier miembro. **Escritura: solo `OWNER`.**
@@ -28,10 +38,17 @@ Respuestas: `201` completado · `202` en curso o en revisión (consultar el `GET
 |---|---|
 | Productos | `GET /products` · `GET /products/{sku}` · `POST /products` · `PATCH /products/{sku}` |
 | Stock | `GET /stock/{sku}` · `PUT /stock/{sku}` `{ "onHand": n }` |
-| Pedidos | `GET /orders` (paginado) · `GET /orders/{id}` |
+| Clientes | `GET /customers?query=` (paginado) · `GET /customers/{id}` · `PATCH /customers/{id}` · `DELETE /customers/{id}` (suprime los datos personales; no se puede deshacer; los pedidos se conservan) |
+| Pagos | `GET /payments?status=` (paginado; `PENDING` y `REVIEW` necesitan atención) · `POST /payments/{id}/resolve` `{ "transactionId"? }` · `GET`/`PUT /payments/nuvei` (solo `OWNER`; la `appKey` nunca se devuelve) |
+| Pedidos | `GET /orders?email=` (paginado) · `GET /orders/{id}` |
 | Tiendas | `GET /stores` · `GET /stores/{id}` · `POST /stores` `{ "code", "name", "defaultCurrency", "defaultLocale", "timezone" }` · `PATCH /stores/{id}` (cualquier subconjunto de `name`, `defaultCurrency`, `defaultLocale`, `timezone`, `active`; el `code` es inmutable). `402` si el plan no permite más tiendas (`ecommerce.stores.max`, por defecto 1) · `409` código repetido |
 | Claves de tienda | `GET /store-keys` · `POST /store-keys` `{ "label": "…", "storeId": "<opcional>" }` · `DELETE /store-keys/{id}`. Con `storeId` la clave solo da acceso a esa tienda y deja de funcionar si la tienda se desactiva |
 | Checkouts atascados | `GET /checkouts/stuck` · `GET /checkouts/{id}/history` · `POST /checkouts/{id}/resume` |
+
+## Cobro con Nuvei
+Ver [ADR-009](../decisions/ADR-009-cobro-por-comercio.md). El comercio guarda su cuenta en `PUT /api/v1/admin/payments/nuvei` y registra en Nuvei la URL de avisos `https://<host>/webhooks/nuvei/{organizationId}` (`webhookPath` en la respuesta). El navegador tokeniza con el SDK de Paymentez usando **el correo del comprador como `user.id`** (el mismo que se envía al pagar; con otro, Nuvei rechaza el token).
+
+Códigos del aviso (los define Paymentez): `200` recibido · `203` firma inválida · `409` reintentar más tarde. Nunca `5xx`: cancelaría sus reintentos.
 
 ## Errores
 Hoy: `{ "code": "...", "message": "..." }` con códigos HTTP coherentes (400/401/403/404/409/422). **Objetivo (Fase 2)**: RFC 9457 `application/problem+json` conservando `code`, más `traceId`. Cualquier cambio será aditivo.

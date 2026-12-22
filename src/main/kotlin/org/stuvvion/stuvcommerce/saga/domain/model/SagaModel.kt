@@ -33,6 +33,8 @@ data class SagaState(
     val version: Long,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** Comprador con sesión iniciada; null si compró como invitado. */
+    val customerId: UUID? = null,
 )
 
 sealed interface StepResult {

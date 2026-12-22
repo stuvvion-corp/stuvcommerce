@@ -34,6 +34,7 @@ import org.springframework.security.web.server.util.matcher.ServerWebExchangeMat
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.reactive.CorsConfigurationSource
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource
+import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.CUSTOMER_TOKEN_HEADER
 import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.StoreKeyAuthentication
 import org.stuvvion.stuvcommerce.storefront.api.StoreKeyDirectory
 import reactor.core.publisher.Mono
@@ -42,7 +43,7 @@ import reactor.core.publisher.Mono
  * Tres cadenas independientes:
  *  - rutas /store → clave de tienda `X-Store-Key` (CORS por orígenes configurados).
  *  - rutas /api   → JWT de cliente emitido por Management; se valida con su JWKS (sin secreto compartido).
- *  - resto       → solo /actuator/health y /actuator/prometheus (basic); todo lo demás denegado.
+ *  - resto       → solo /actuator/health, /actuator/prometheus (basic) y los avisos firmados de Nuvei; todo lo demás denegado.
  */
 @Configuration
 @EnableWebFluxSecurity
@@ -80,8 +81,8 @@ class SecurityConfig {
         }
         val cors = CorsConfiguration().apply {
             allowedOrigins = origins.filter { it.isNotBlank() }
-            allowedMethods = listOf("GET", "POST", "OPTIONS")
-            allowedHeaders = listOf("X-Store-Key", "Idempotency-Key", "Content-Type")
+            allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+            allowedHeaders = listOf("X-Store-Key", CUSTOMER_TOKEN_HEADER, "Idempotency-Key", "Content-Type")
             maxAge = 600
         }
         val source: CorsConfigurationSource = UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/store/**", cors) }
@@ -121,6 +122,7 @@ class SecurityConfig {
             .authorizeExchange {
                 it.pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
                     .pathMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
+                    .pathMatchers(HttpMethod.POST, "/webhooks/nuvei/*").permitAll() // la autenticidad la da la firma del aviso
                     .anyExchange().denyAll()
             }.build()
 

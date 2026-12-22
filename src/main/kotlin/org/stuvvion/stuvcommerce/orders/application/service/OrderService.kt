@@ -16,12 +16,12 @@ import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
 
 class OrderService(private val repo: OrderRepository, private val tx: TransactionRunner, private val clock: Clock) : OrdersApi, QueryOrders {
 
-    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>): OrderSummary {
+    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?): OrderSummary {
         val now = clock.instant()
         val total = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) }
         val o = Order(
             UUID.randomUUID(), organizationId, ref, OrderStatus.PENDING, customerEmail, currency, total, null,
-            lines.map { OrderLine(it.sku, it.name, it.quantity, it.unitCents) }, now, now,
+            lines.map { OrderLine(it.sku, it.name, it.quantity, it.unitCents) }, now, now, customerId,
         )
         return tx.inTransaction { repo.insertIfAbsent(o) }.toSummary()
     }
@@ -39,7 +39,10 @@ class OrderService(private val repo: OrderRepository, private val tx: Transactio
     override suspend fun countSince(organizationId: UUID, since: Instant): Long = repo.countSince(organizationId, since)
 
     override suspend fun get(organizationId: UUID, id: UUID): Order = repo.find(organizationId, id) ?: throw NotFoundException("order not found")
-    override suspend fun list(organizationId: UUID, limit: Int, before: Instant?): List<Order> = repo.list(organizationId, limit.coerceIn(1, 200), before)
+    override suspend fun list(organizationId: UUID, limit: Int, before: Instant?, email: String?): List<Order> =
+        repo.list(organizationId, limit.coerceIn(1, 200), before, email?.trim()?.lowercase()?.ifEmpty { null })
+    override suspend fun listForCustomer(organizationId: UUID, customerId: UUID, limit: Int, before: Instant?): List<Order> =
+        repo.list(organizationId, limit.coerceIn(1, 100), before, customerId = customerId)
 
     private fun Order.toSummary() = OrderSummary(id, totalCents, currency, status.name)
 }

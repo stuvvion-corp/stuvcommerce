@@ -5,12 +5,18 @@ import java.time.Duration
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.http.client.reactive.ReactorClientHttpConnector
 import org.springframework.r2dbc.core.DatabaseClient
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.reactive.TransactionalOperator
 import org.springframework.web.reactive.function.client.WebClient
+import org.stuvvion.stuvcommerce.carts.adapter.output.persistence.R2dbcCartRepository
+import org.stuvvion.stuvcommerce.carts.application.service.CartService
 import org.stuvvion.stuvcommerce.catalog.adapter.output.persistence.R2dbcProductRepository
 import org.stuvvion.stuvcommerce.catalog.application.service.CatalogService
+import org.stuvvion.stuvcommerce.customers.adapter.output.persistence.R2dbcCustomerRepository
+import org.stuvvion.stuvcommerce.customers.adapter.output.security.BcryptPasswordHasher
+import org.stuvvion.stuvcommerce.customers.application.service.CustomerService
 import org.stuvvion.stuvcommerce.entitlements.adapter.output.management.ManagementEntitlementSource
 import org.stuvvion.stuvcommerce.entitlements.adapter.output.management.ManagementUsageReporter
 import org.stuvvion.stuvcommerce.entitlements.adapter.output.management.ServiceTokenProvider
@@ -26,9 +32,16 @@ import org.stuvvion.stuvcommerce.outbox.adapter.output.persistence.R2dbcOutboxRe
 import org.stuvvion.stuvcommerce.outbox.adapter.output.publisher.ManagementUsageEventPublisher
 import org.stuvvion.stuvcommerce.outbox.application.service.OutboxService
 import org.stuvvion.stuvcommerce.payments.adapter.output.gateway.SandboxPaymentGateway
+import org.stuvvion.stuvcommerce.payments.adapter.output.nuvei.NuveiPaymentGateway
+import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcNuveiAccountRepository
 import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcPaymentRepository
+import org.stuvvion.stuvcommerce.payments.adapter.output.security.AesGcmSecretCipher
 import org.stuvvion.stuvcommerce.payments.application.port.output.PaymentGateway
+import org.stuvvion.stuvcommerce.payments.application.port.output.WebhookVerifier
+import org.stuvvion.stuvcommerce.payments.application.service.NuveiAccountService
+import org.stuvvion.stuvcommerce.payments.application.service.PaymentResolutionService
 import org.stuvvion.stuvcommerce.payments.application.service.PaymentService
+import org.stuvvion.stuvcommerce.payments.domain.model.NuveiEnvironment
 import org.stuvvion.stuvcommerce.saga.adapter.input.scheduler.SagaRecoveryScheduler
 import org.stuvvion.stuvcommerce.saga.adapter.output.persistence.R2dbcSagaRepository
 import org.stuvvion.stuvcommerce.saga.application.service.CheckoutService
@@ -47,6 +60,7 @@ import org.stuvvion.stuvcommerce.storefront.adapter.output.persistence.R2dbcStor
 import org.stuvvion.stuvcommerce.storefront.application.service.StoreKeyService
 import org.stuvvion.stuvcommerce.stores.adapter.output.persistence.R2dbcStoreRepository
 import org.stuvvion.stuvcommerce.stores.application.service.StoreService
+import reactor.netty.http.client.HttpClient
 
 /** Único lugar donde se ensamblan puertos y adaptadores (los contextos no se descubren por escaneo: sus dependencias son explícitas). */
 @Configuration
@@ -86,11 +100,40 @@ class CommerceWiringConfig {
         StoreService(R2dbcStoreRepository(db), gate, outbox, tx, clock)
     @Bean fun storeKeyService(db: DatabaseClient, stores: StoreService, clock: Clock) = StoreKeyService(R2dbcStoreKeyRepository(db), stores, clock)
 
-    @Bean fun paymentGateway(@Value("\${stuvcommerce.payments.gateway:sandbox}") kind: String): PaymentGateway {
-        require(kind == "sandbox") { "no real payment gateway adapter is installed (stuvcommerce.payments.gateway=$kind); implement PaymentGateway" }
-        return SandboxPaymentGateway()
+    @Bean fun customerService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = CustomerService(R2dbcCustomerRepository(db), BcryptPasswordHasher(), tx, clock)
+    @Bean fun cartService(db: DatabaseClient, catalog: CatalogService, inventory: InventoryService, customers: CustomerService, stores: StoreService, tx: TransactionRunner, clock: Clock) =
+        CartService(R2dbcCartRepository(db), catalog, inventory, customers, stores, tx, clock)
+
+    // ---- Pagos: `sandbox` no cobra; `nuvei` cobra con la cuenta de cada comercio y exige la clave que cifra sus credenciales ----
+    @Bean fun paymentsBackend(
+        db: DatabaseClient, builder: WebClient.Builder, clock: Clock,
+        @Value("\${stuvcommerce.payments.gateway:sandbox}") kind: String,
+        @Value("\${stuvcommerce.payments.credentials-key:}") credentialsKey: String,
+        @Value("\${stuvcommerce.payments.nuvei.test-url}") testUrl: String,
+        @Value("\${stuvcommerce.payments.nuvei.live-url}") liveUrl: String,
+    ): PaymentsBackend {
+        val accounts = R2dbcNuveiAccountRepository(db)
+        return when (kind) {
+            "sandbox" -> SandboxPaymentGateway().let { PaymentsBackend(it, it, NuveiAccountService(accounts, null, clock)) }
+            "nuvei" -> {
+                val cipher = AesGcmSecretCipher(credentialsKey)
+                val gateway = NuveiPaymentGateway(paymentWebClient(builder), accounts, cipher, mapOf(NuveiEnvironment.TEST to testUrl, NuveiEnvironment.LIVE to liveUrl), clock)
+                PaymentsBackend(gateway, gateway, NuveiAccountService(accounts, cipher, clock))
+            }
+            else -> throw IllegalArgumentException("unknown payment gateway (stuvcommerce.payments.gateway=$kind): use sandbox or nuvei")
+        }
     }
-    @Bean fun paymentService(gateway: PaymentGateway, db: DatabaseClient, clock: Clock) = PaymentService(gateway, R2dbcPaymentRepository(db), clock)
+
+    /** Reactor Netty reenvía por su cuenta una petición si la conexión se corta: con un cobro eso podría duplicarlo. */
+    private fun paymentWebClient(builder: WebClient.Builder): WebClient =
+        builder.clone().clientConnector(ReactorClientHttpConnector(HttpClient.create().disableRetry(true))).build()
+
+    class PaymentsBackend(val gateway: PaymentGateway, val webhooks: WebhookVerifier, val accounts: NuveiAccountService)
+
+    @Bean fun nuveiAccountService(backend: PaymentsBackend): NuveiAccountService = backend.accounts
+    @Bean fun paymentService(backend: PaymentsBackend, db: DatabaseClient, clock: Clock) = PaymentService(backend.gateway, R2dbcPaymentRepository(db), clock)
+    @Bean fun paymentResolutionService(backend: PaymentsBackend, payments: PaymentService, checkout: CheckoutService, db: DatabaseClient, clock: Clock) =
+        PaymentResolutionService(payments, R2dbcPaymentRepository(db), backend.gateway, backend.webhooks, checkout, clock)
 
     // ---- Outbox ----
     @Bean fun outboxService(db: DatabaseClient, usage: UsageReporter, tx: TransactionRunner, clock: Clock) =
@@ -100,6 +143,7 @@ class CommerceWiringConfig {
     // ---- Saga ----
     @Bean fun sagaOrchestrator(
         db: DatabaseClient, catalog: CatalogService, inventory: InventoryService, orders: OrderService, payments: PaymentService, shipping: ShippingService,
+        carts: CartService, customers: CustomerService,
         outbox: OutboxService, tx: TransactionRunner, clock: Clock,
         @Value("\${stuvcommerce.saga.max-attempts:8}") maxAttempts: Int,
         @Value("\${stuvcommerce.saga.backoff-base:PT2S}") base: Duration,
@@ -107,12 +151,14 @@ class CommerceWiringConfig {
         @Value("\${stuvcommerce.saga.lease:PT60S}") lease: Duration,
     ) = SagaOrchestrator(
         R2dbcSagaRepository(db),
-        listOf(ReserveStockHandler(inventory), CreateOrderHandler(catalog, orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders)),
+        listOf(ReserveStockHandler(inventory, carts), CreateOrderHandler(catalog, orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
         outbox, tx, clock, RetryPolicy(maxAttempts, base, cap), lease,
     )
 
-    @Bean fun checkoutService(db: DatabaseClient, orchestrator: SagaOrchestrator, gate: EntitlementsGate, orders: OrderService, clock: Clock) =
-        CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, clock)
+    @Bean fun checkoutService(
+        db: DatabaseClient, orchestrator: SagaOrchestrator, gate: EntitlementsGate, orders: OrderService, payments: PaymentService,
+        carts: CartService, customers: CustomerService, tx: TransactionRunner, clock: Clock,
+    ) = CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, payments, carts, customers, tx, clock)
 
     @Bean fun sagaRecoveryScheduler(checkout: CheckoutService, @Value("\${stuvcommerce.saga.recovery-batch:20}") batch: Int) = SagaRecoveryScheduler(checkout, batch)
 }
