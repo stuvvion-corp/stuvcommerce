@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.carts
 
+import java.math.BigDecimal
 import java.time.Duration
 import java.util.UUID
 import kotlin.test.Test
@@ -33,7 +34,12 @@ import org.stuvvion.stuvcommerce.inventory.adapter.output.persistence.R2dbcStock
 import org.stuvvion.stuvcommerce.inventory.application.service.InventoryService
 import org.stuvvion.stuvcommerce.orders.adapter.output.persistence.R2dbcOrderRepository
 import org.stuvvion.stuvcommerce.orders.application.service.OrderService
+import org.stuvvion.stuvcommerce.payments.api.NoticeHealth
+import org.stuvvion.stuvcommerce.payments.api.PaymentTotals
+import org.stuvvion.stuvcommerce.payments.api.PaymentsAwaitingPerson
 import org.stuvvion.stuvcommerce.payments.adapter.output.gateway.SandboxPaymentGateway
+import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcNuveiAccountRepository
+import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcPaymentHealth
 import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcPaymentRepository
 import org.stuvvion.stuvcommerce.payments.application.port.output.GatewayCharge
 import org.stuvvion.stuvcommerce.payments.application.port.output.GatewayOutcome
@@ -44,8 +50,12 @@ import org.stuvvion.stuvcommerce.payments.application.port.input.WebhookResult
 import org.stuvvion.stuvcommerce.payments.application.service.PaymentResolutionService
 import org.stuvvion.stuvcommerce.payments.application.service.PaymentService
 import org.stuvvion.stuvcommerce.payments.domain.model.GatewayTransaction
+import org.stuvvion.stuvcommerce.payments.domain.model.NuveiAccount
+import org.stuvvion.stuvcommerce.payments.domain.model.NuveiEnvironment
 import org.stuvvion.stuvcommerce.payments.domain.model.PaymentStatus
+import org.stuvvion.stuvcommerce.saga.adapter.output.persistence.R2dbcCheckoutHealth
 import org.stuvvion.stuvcommerce.saga.adapter.output.persistence.R2dbcSagaRepository
+import org.stuvvion.stuvcommerce.saga.api.CheckoutTotals
 import org.stuvvion.stuvcommerce.saga.application.port.input.CartCheckoutCommand
 import org.stuvvion.stuvcommerce.saga.application.service.CheckoutService
 import org.stuvvion.stuvcommerce.saga.application.service.SagaOrchestrator
@@ -59,6 +69,7 @@ import org.stuvvion.stuvcommerce.saga.domain.model.SagaAddress
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.R2dbcTransactionRunner
 import org.stuvvion.stuvcommerce.shared.domain.ConflictException
 import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
+import org.stuvvion.stuvcommerce.shared.domain.TimeBucket
 import org.stuvvion.stuvcommerce.shared.domain.UnauthenticatedException
 import org.stuvvion.stuvcommerce.shipping.adapter.output.persistence.R2dbcShipmentRepository
 import org.stuvvion.stuvcommerce.shipping.application.service.ShippingService
@@ -290,6 +301,47 @@ class CommerceFlowIT {
             .bind("c", ana.customer.id).map { r, _ -> r.get("n", Long::class.javaObjectType)!! }.awaitOne()
         assertEquals(0, left)
         assertNotEquals(ana.customer.id, register().customer.id)
+    }
+
+    @Test fun `the merchant sees how checkouts and payments are going`() = runBlocking<Unit> {
+        product(stock = 50)
+        val health = R2dbcCheckoutHealth(db)
+        val money = R2dbcPaymentHealth(db)
+        checkout.startFromCart(buy(cartWith()))
+        checkout.startFromCart(buy(cartWith(), pay = "tok_declined"))
+        gateway.loseId = true
+        checkout.startFromCart(buy(cartWith(), pay = "tok_lost"))
+        clock.advance(Duration.ofSeconds(5)); checkout.recoverDue(100)
+        clock.advance(Duration.ofHours(1))
+        val to = clock.instant(); val from = to.minus(Duration.ofDays(1))
+
+        assertEquals(CheckoutTotals(3, 1, 1, 1, 0), health.totals(org, from, to))
+        assertEquals(0, health.totals(UUID.randomUUID(), from, to).total)
+        assertEquals(0, health.totals(org, from.minus(Duration.ofDays(1)), from).total)
+        assertEquals(setOf("payment_declined", "payment_unconfirmed"), health.failures(org, from, to, 10).map { it.reason }.toSet())
+        assertEquals(1, health.awaitingPerson(org))
+        val hours = health.series(org, from, to, TimeBucket.HOUR)
+        assertEquals(25, hours.size)
+        assertEquals(listOf(3L), hours.map { it.total }.filter { it > 0 })
+        assertEquals(3, health.series(org, from.minus(Duration.ofDays(6)), to, TimeBucket.DAY).sumOf { it.total })
+
+        assertEquals(PaymentTotals(1, 1, 0), money.totals(org, from, to))
+        assertEquals(1, money.declines(org, from, to, 10).single().count)
+        assertEquals(PaymentsAwaitingPerson(1, 0), money.awaitingPerson(org))
+    }
+
+    @Test fun `gateway notices are counted only for merchants with an account`() = runBlocking<Unit> {
+        val money = R2dbcPaymentHealth(db)
+        val from = clock.instant()
+        repeat(3) { money.count(org, WebhookResult.REJECTED, clock.instant()) }
+        clock.advance(Duration.ofMinutes(1))
+        assertEquals(NoticeHealth(0, 0, 0, null), money.notices(org, from, clock.instant()))
+        R2dbcNuveiAccountRepository(db).save(NuveiAccount(org, NuveiEnvironment.TEST, "code", "cipher", "client", "key", BigDecimal("15.00"), true, clock.instant()))
+        repeat(3) { money.count(org, WebhookResult.REJECTED, clock.instant()) }
+        val last = clock.instant()
+        money.count(org, WebhookResult.ACCEPTED, last)
+        clock.advance(Duration.ofMinutes(1))
+        assertEquals(NoticeHealth(1, 3, 0, last), money.notices(org, from, clock.instant()))
     }
 
     companion object {

@@ -11,6 +11,8 @@ fun Instant.utc(): OffsetDateTime = atOffset(ZoneOffset.UTC)
 
 fun Readable.instant(name: String): Instant? = get(name, OffsetDateTime::class.java)?.toInstant()
 
+fun Readable.long(name: String): Long? = get(name, Long::class.javaObjectType)
+
 /** Bind nulo-seguro: R2DBC exige el tipo al enlazar NULL. */
 fun <T : Any> DatabaseClient.GenericExecuteSpec.bindOrNull(name: String, value: T?, type: Class<T>): DatabaseClient.GenericExecuteSpec =
     if (value == null) bindNull(name, type) else bind(name, value)
