@@ -1,6 +1,7 @@
 package org.stuvvion.stuvcommerce.saga.application.port.input
 
 import java.util.UUID
+import org.stuvvion.stuvcommerce.invoicing.api.BuyerTaxData
 import org.stuvvion.stuvcommerce.promotions.api.DiscountIssue
 import org.stuvvion.stuvcommerce.saga.application.port.output.StepLogEntry
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaAddress
@@ -9,7 +10,7 @@ import org.stuvvion.stuvcommerce.shipping.api.ShippingOption
 data class CheckoutCommand(
     val organizationId: UUID, val idempotencyKey: String, val customerEmail: String, val currency: String,
     val lines: List<LineRequest>, val address: SagaAddress, val paymentToken: String,
-    val shippingRateId: UUID? = null, val discountCode: String? = null,
+    val shippingRateId: UUID? = null, val discountCode: String? = null, val billing: BuyerTaxData? = null,
 )
 data class LineRequest(val sku: String, val quantity: Int)
 
@@ -21,7 +22,7 @@ data class CartCheckoutCommand(
     val address: SagaAddress?, val savedAddressId: UUID?, val paymentToken: String,
     /** Total que vio el comprador: si ya no coincide, no se cobra. */
     val expectedTotalCents: Long,
-    val shippingRateId: UUID? = null, val discountCode: String? = null,
+    val shippingRateId: UUID? = null, val discountCode: String? = null, val billing: BuyerTaxData? = null,
 )
 
 /** Lo que costaría un carrito con ese destino, envío y código. No reserva ni gasta nada. */
@@ -32,6 +33,8 @@ data class CheckoutQuote(
     val currency: String, val subtotalCents: Long, val discountCents: Long, val discountCode: String?, val discountIssue: DiscountIssue?,
     /** Hay que elegir una forma de envío para pagar. */
     val shippingRequired: Boolean, val shippingOptions: List<ShippingOption>, val shipping: ShippingOption?, val totalCents: Long,
+    /** La tienda emite factura; [billingRequired]: con este total hay que pedir la identificación. */
+    val invoiceOffered: Boolean = false, val billingRequired: Boolean = false,
 )
 
 data class CheckoutView(val id: UUID, val status: String, val failureReason: String?, val orderId: UUID?, val totalCents: Long?, val currency: String?)

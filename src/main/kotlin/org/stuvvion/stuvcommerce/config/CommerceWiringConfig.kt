@@ -32,6 +32,13 @@ import org.stuvvion.stuvcommerce.entitlements.api.UsageReporter
 import org.stuvvion.stuvcommerce.entitlements.application.service.CachedEntitlementsGate
 import org.stuvvion.stuvcommerce.inventory.adapter.output.persistence.R2dbcStockRepository
 import org.stuvvion.stuvcommerce.inventory.application.service.InventoryService
+import org.stuvvion.stuvcommerce.invoicing.adapter.input.scheduler.InvoiceScheduler
+import org.stuvvion.stuvcommerce.invoicing.adapter.output.einvoicing.EinvoicingHttpIssuer
+import org.stuvvion.stuvcommerce.invoicing.adapter.output.einvoicing.ManagementOrganizationTokens
+import org.stuvvion.stuvcommerce.invoicing.adapter.output.persistence.R2dbcInvoicingRepository
+import org.stuvvion.stuvcommerce.invoicing.application.port.output.DisabledInvoiceIssuer
+import org.stuvvion.stuvcommerce.invoicing.application.service.InvoicingService
+import tools.jackson.databind.ObjectMapper
 import org.stuvvion.stuvcommerce.notifications.adapter.input.scheduler.MailScheduler
 import org.stuvvion.stuvcommerce.notifications.adapter.output.mail.ResendMailSender
 import org.stuvvion.stuvcommerce.notifications.adapter.output.persistence.R2dbcMailRepository
@@ -114,11 +121,11 @@ class CommerceWiringConfig {
         CatalogService(R2dbcProductRepository(db), R2dbcCategoryRepository(db), inventory, gate, tx, clock)
     @Bean fun categoryService(db: DatabaseClient) = CategoryService(R2dbcCategoryRepository(db))
     @Bean fun inventoryService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = InventoryService(R2dbcStockRepository(db), tx, clock)
-    @Bean fun orderService(db: DatabaseClient, notifications: NotificationService, tx: TransactionRunner, clock: Clock) = OrderService(R2dbcOrderRepository(db), notifications, tx, clock)
+    @Bean fun orderService(db: DatabaseClient, notifications: NotificationService, invoicing: InvoicingService, tx: TransactionRunner, clock: Clock) = OrderService(R2dbcOrderRepository(db), notifications, invoicing, tx, clock)
     @Bean fun shippingService(db: DatabaseClient, clock: Clock) = ShippingService(R2dbcShipmentRepository(db), R2dbcShippingRateRepository(db), clock)
     @Bean fun discountService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = DiscountService(R2dbcDiscountRepository(db), tx, clock)
-    @Bean fun fulfillmentService(db: DatabaseClient, shipping: ShippingService, payments: PaymentService, inventory: InventoryService, notifications: NotificationService, tx: TransactionRunner, clock: Clock) =
-        FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, tx, clock)
+    @Bean fun fulfillmentService(db: DatabaseClient, shipping: ShippingService, payments: PaymentService, inventory: InventoryService, notifications: NotificationService, invoicing: InvoicingService, tx: TransactionRunner, clock: Clock) =
+        FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, invoicing, tx, clock)
     @Bean fun storeService(db: DatabaseClient, gate: EntitlementsGate, outbox: OutboxService, tx: TransactionRunner, clock: Clock) =
         StoreService(R2dbcStoreRepository(db), gate, outbox, tx, clock)
     @Bean fun storeKeyService(db: DatabaseClient, stores: StoreService, clock: Clock) = StoreKeyService(R2dbcStoreKeyRepository(db), stores, clock)
@@ -165,6 +172,23 @@ class CommerceWiringConfig {
     ) = NotificationService(R2dbcMailRepository(db), ResendMailSender(builder.clone().baseUrl(apiUrl).build(), apiKey, from), stores, clock)
     @Bean fun mailScheduler(notifications: NotificationService, @Value("\${stuvcommerce.mail.batch-size:10}") batch: Int) = MailScheduler(notifications, batch)
 
+    // ---- Factura electrónica: sin URL o sin la cuenta de servicio propia, apagada ----
+    @Bean fun invoicingService(
+        db: DatabaseClient, builder: WebClient.Builder, json: ObjectMapper, clock: Clock,
+        @Value("\${stuvcommerce.invoicing.url:}") url: String,
+        @Value("\${stuvcommerce.invoicing.client-id:}") clientId: String, @Value("\${stuvcommerce.invoicing.client-secret:}") clientSecret: String,
+        @Value("\${stuvcommerce.management.base-url}") managementUrl: String, @Value("\${stuvcommerce.management.token-url}") tokenUrl: String,
+    ): InvoicingService {
+        val issuer = if (url.isBlank() || clientId.isBlank() || clientSecret.isBlank()) DisabledInvoiceIssuer else {
+            val serviceToken = ServiceTokenProvider(builder.clone().build(), tokenUrl, clientId, clientSecret, clock)
+            val tokens = ManagementOrganizationTokens(builder.clone().baseUrl(managementUrl).build()) { serviceToken.token(it) }
+            val web = builder.clone().baseUrl(url.trimEnd('/')).codecs { it.defaultCodecs().maxInMemorySize(1024 * 1024) }.build()
+            EinvoicingHttpIssuer(web, tokens, json)
+        }
+        return InvoicingService(R2dbcInvoicingRepository(db, json), issuer, clock)
+    }
+    @Bean fun invoiceScheduler(invoicing: InvoicingService, @Value("\${stuvcommerce.invoicing.batch-size:10}") batch: Int) = InvoiceScheduler(invoicing, batch)
+
     // ---- Outbox ----
     @Bean fun outboxService(db: DatabaseClient, usage: UsageReporter, tx: TransactionRunner, clock: Clock) =
         OutboxService(R2dbcOutboxRepository(db), ManagementUsageEventPublisher(usage), tx, clock)
@@ -187,8 +211,8 @@ class CommerceWiringConfig {
 
     @Bean fun checkoutService(
         db: DatabaseClient, orchestrator: SagaOrchestrator, gate: EntitlementsGate, orders: OrderService, payments: PaymentService,
-        carts: CartService, customers: CustomerService, catalog: CatalogService, shipping: ShippingService, promotions: DiscountService, tx: TransactionRunner, clock: Clock,
-    ) = CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, payments, carts, customers, catalog, promotions, CheckoutPricer(shipping, promotions), tx, clock)
+        carts: CartService, customers: CustomerService, catalog: CatalogService, shipping: ShippingService, promotions: DiscountService, invoicing: InvoicingService, tx: TransactionRunner, clock: Clock,
+    ) = CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, payments, carts, customers, catalog, promotions, CheckoutPricer(shipping, promotions), invoicing, tx, clock)
 
     @Bean fun sagaRecoveryScheduler(checkout: CheckoutService, @Value("\${stuvcommerce.saga.recovery-batch:20}") batch: Int) = SagaRecoveryScheduler(checkout, batch)
 

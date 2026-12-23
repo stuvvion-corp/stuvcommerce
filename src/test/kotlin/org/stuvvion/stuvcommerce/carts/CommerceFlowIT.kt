@@ -1,5 +1,17 @@
 package org.stuvvion.stuvcommerce.carts
 
+import org.stuvvion.stuvcommerce.invoicing.api.BuyerTaxData
+import org.stuvvion.stuvcommerce.invoicing.api.TaxIdType
+import org.stuvvion.stuvcommerce.invoicing.application.port.input.EmissionPointOption
+import org.stuvvion.stuvcommerce.invoicing.application.port.output.Emission
+import org.stuvvion.stuvcommerce.invoicing.application.port.output.InvoiceIssuer
+import org.stuvvion.stuvcommerce.invoicing.application.port.output.InvoicingUnavailable
+import org.stuvvion.stuvcommerce.invoicing.application.service.InvoicingService
+import org.stuvvion.stuvcommerce.invoicing.adapter.output.persistence.R2dbcInvoicingRepository
+import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceRequest
+import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceStatus
+import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoicingSettings
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Duration
 import java.util.UUID
@@ -138,7 +150,22 @@ class CommerceFlowIT {
     }
     private val mail = RecordingMail()
     private val notifications = NotificationService(R2dbcMailRepository(db), mail, stores, clock)
-    private val orders = OrderService(R2dbcOrderRepository(db), notifications, tx, clock)
+    private class FakeInvoices : InvoiceIssuer {
+        override val configured = true
+        val emitted = mutableListOf<Pair<String, InvoiceRequest>>()
+        var outcome = Emission.Outcome.IN_PROGRESS
+        var down = false
+        override suspend fun emit(organizationId: UUID, emissionPointId: UUID, idempotencyKey: String, request: InvoiceRequest): Emission {
+            if (down) throw InvoicingUnavailable("einvoicing_http_503")
+            emitted += idempotencyKey to request
+            return Emission(UUID.randomUUID(), "1".repeat(49), outcome, null)
+        }
+        override suspend fun status(organizationId: UUID, externalId: UUID) = Emission(externalId, "1".repeat(49), outcome, if (outcome == Emission.Outcome.REJECTED) "RECHAZADA" else null)
+        override suspend fun emissionPoints(organizationId: UUID) = listOf(EmissionPointOption(POINT, "Mi tienda · 001-001"))
+    }
+    private val invoices = FakeInvoices()
+    private val invoicing = InvoicingService(R2dbcInvoicingRepository(db, jacksonObjectMapper()), invoices, clock)
+    private val orders = OrderService(R2dbcOrderRepository(db), notifications, invoicing, tx, clock)
     private val customers = CustomerService(R2dbcCustomerRepository(db), BcryptPasswordHasher(), tx, clock)
     private val carts = CartService(R2dbcCartRepository(db), catalog, inventory, customers, stores, tx, clock)
     private val paymentRepo = R2dbcPaymentRepository(db)
@@ -149,8 +176,8 @@ class CommerceFlowIT {
         listOf(ReserveStockHandler(inventory, carts, discounts), CreateOrderHandler(orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
         RecordingOutbox(), tx, clock, RetryPolicy(2, Duration.ofSeconds(2), Duration.ofSeconds(30)), Duration.ofSeconds(60),
     )
-    private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, catalog, discounts, CheckoutPricer(shipping, discounts), tx, clock)
-    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, tx, clock)
+    private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, catalog, discounts, CheckoutPricer(shipping, discounts), invoicing, tx, clock)
+    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, invoicing, tx, clock)
     private val resolution = PaymentResolutionService(payments, paymentRepo, gateway, gateway, checkout, clock)
 
     private val org = UUID.randomUUID()
@@ -210,6 +237,65 @@ class CommerceFlowIT {
             c.createStatement().executeQuery("SELECT count(*) FROM notifications_mail WHERE org_id = '$org' AND (status <> 'SENT' OR recipient IS NOT NULL OR html IS NOT NULL)").let { it.next(); it.getInt(1) }
         }
         assertEquals(0, left)
+    }
+
+    @Test fun `each paid order gets its invoice, and a refund after it asks for a credit note`() = runBlocking<Unit> {
+        product(stock = 30)
+        val billing = BuyerTaxData(TaxIdType.CEDULA, "1710034065", "Ana Pérez")
+        suspend fun process() { clock.advance(Duration.ofMinutes(20)); invoicing.processDue(1000) }
+        fun sentFor(order: UUID) = invoices.emitted.filter { it.first.startsWith("sc-$order") }
+
+        // Sin activar no se pide ni se emite nada.
+        val before = checkout.startFromCart(buy(cartWith())).orderId!!
+        assertFailsWith<NotFoundException> { invoicing.document(org, before) }
+        assertFailsWith<InvalidInputException> { invoicing.save(org, InvoicingSettings(true, UUID.randomUUID())) }
+        invoicing.save(org, InvoicingSettings(true, POINT, 15))
+
+        // Hasta USD 50 puede ser consumidor final; por encima hay que identificarse antes de cobrar.
+        val small = checkout.startFromCart(buy(cartWith())).orderId!!
+        val charges = gateway.charges.size
+        assertFailsWith<InvalidInputException> { checkout.startFromCart(buy(cartWith(6), total = 6000)) }
+        assertFailsWith<InvalidInputException> { checkout.startFromCart(buy(cartWith(6), total = 6000).copy(billing = billing.copy(idNumber = "123"))) }
+        assertEquals(charges, gateway.charges.size)
+        val big = checkout.startFromCart(buy(cartWith(6), total = 6000).copy(billing = billing)).orderId!!
+
+        invoices.down = true
+        process()
+        assertEquals(InvoiceStatus.PENDING to "einvoicing_http_503", invoicing.document(org, big).let { it.status to it.error })
+        invoices.down = false
+        process()
+        assertEquals("9999999999999", sentFor(small).single().second.buyer.idNumber)
+        val request = sentFor(big).single().second
+        assertEquals("05" to 6000L, request.buyer.idType to request.totalCents)
+        assertEquals("ana@example.com", request.buyer.email)
+        assertEquals(InvoiceStatus.SENT, invoicing.document(org, big).status)
+
+        invoices.outcome = Emission.Outcome.AUTHORIZED
+        process()
+        val done = invoicing.document(org, big)
+        assertEquals(InvoiceStatus.AUTHORIZED, done.status)
+        assertNull(done.request)
+        fulfillment.refund(org, big, false)
+        assertTrue(invoicing.document(org, big).creditNoteNeeded)
+    }
+
+    @Test fun `a refund before sending cancels the invoice and a rejected one is retried as a new emission`() = runBlocking<Unit> {
+        product(stock = 30)
+        invoicing.save(org, InvoicingSettings(true, POINT, 15))
+        val cancelled = checkout.startFromCart(buy(cartWith())).orderId!!
+        fulfillment.refund(org, cancelled, false)
+        assertEquals(InvoiceStatus.CANCELLED, invoicing.document(org, cancelled).status)
+
+        val order = checkout.startFromCart(buy(cartWith())).orderId!!
+        invoices.outcome = Emission.Outcome.REJECTED
+        clock.advance(Duration.ofSeconds(1)); invoicing.processDue(1000)
+        assertEquals(InvoiceStatus.REJECTED, invoicing.document(org, order).status)
+        assertEquals(InvoiceStatus.PENDING, invoicing.retry(org, order).status)
+        invoices.outcome = Emission.Outcome.AUTHORIZED
+        clock.advance(Duration.ofSeconds(1)); invoicing.processDue(1000)
+        assertEquals(listOf("sc-$order-0", "sc-$order-1"), invoices.emitted.map { it.first }.filter { it.startsWith("sc-$order") })
+        assertEquals(InvoiceStatus.AUTHORIZED, invoicing.document(org, order).status)
+        assertTrue(invoices.emitted.none { it.first.startsWith("sc-$cancelled") })
     }
 
     @Test fun `two tabs paying the same cart at once charge it once`() = runBlocking<Unit> {
@@ -485,6 +571,7 @@ class CommerceFlowIT {
     }
 
     companion object {
+        private val POINT: UUID = UUID.randomUUID()
         private val dbh = TestDatabase.start("postgres:17-alpine").migrate()
         private val db = DatabaseClient.create(dbh.connectionFactory)
     }

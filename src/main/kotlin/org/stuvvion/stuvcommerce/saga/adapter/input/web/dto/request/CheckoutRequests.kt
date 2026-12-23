@@ -7,6 +7,8 @@ import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.Size
+import org.stuvvion.stuvcommerce.invoicing.api.BuyerTaxData
+import org.stuvvion.stuvcommerce.invoicing.api.TaxIdType
 
 /**
  * Compra de un carrito. `customerEmail` es obligatorio sin sesión (con sesión se ignora). Dirección: `address`, o `savedAddressId` con sesión.
@@ -20,7 +22,18 @@ data class CartCheckoutRequest(
     @field:Min(0) val expectedTotalCents: Long,
     val shippingRateId: java.util.UUID? = null,
     @field:Size(max = 40) val discountCode: String? = null,
+    @field:Valid val billing: BillingRequest? = null,
 )
+
+/** Datos para la factura. Sin ellos se factura a consumidor final, que solo vale hasta USD 50. */
+data class BillingRequest(
+    val idType: TaxIdType,
+    @field:NotBlank @field:Size(max = 20) val idNumber: String,
+    @field:NotBlank @field:Size(max = 300) val name: String,
+    @field:Size(max = 300) val address: String? = null,
+) {
+    fun toDomain() = BuyerTaxData(idType, idNumber, name, address)
+}
 
 data class CheckoutLineRequest(@field:NotBlank @field:Size(max = 64) val sku: String, @field:Min(1) @field:Max(1000) val quantity: Int)
 
@@ -41,6 +54,7 @@ data class CheckoutRequest(
     @field:Size(max = 200) val paymentToken: String = "",   // solo se omite si el total es 0
     val shippingRateId: java.util.UUID? = null,
     @field:Size(max = 40) val discountCode: String? = null,
+    @field:Valid val billing: BillingRequest? = null,
 )
 
 /** Todo es opcional: sin `country` no se calculan envíos. `customerEmail` permite comprobar los códigos de un solo uso por cliente. */

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pay, quote as askQuote } from '@/app/actions';
 import { formatPrice } from '@/lib/format';
 import { tokenizeCard } from '@/lib/nuvei';
-import type { CartLine, PaymentConfig, Quote } from '@/lib/types';
+import type { Billing, CartLine, PaymentConfig, Quote } from '@/lib/types';
 
 const DISCOUNT_ISSUES: Record<string, string> = {
     UNKNOWN: 'Ese código no existe.', NOT_ACTIVE: 'Ese código todavía no se puede usar.', EXPIRED: 'Ese código ya venció.', BELOW_MINIMUM: 'Tu compra no llega al mínimo de ese código.',
@@ -24,6 +24,8 @@ export function CheckoutForm({ lines, initial, payment, countries, locale }: Pro
     const [code, setCode] = useState('');
     const [applied, setApplied] = useState<string>();
     const [card, setCard] = useState({ number: '', holder: '', expiry: '', cvc: '' });
+    const [wantsInvoice, setWantsInvoice] = useState(false);
+    const [billing, setBilling] = useState<Billing>({ idType: 'CEDULA', idNumber: '', name: '', address: '' });
     const [quoting, setQuoting] = useState(false);
     const [paying, setPaying] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -51,6 +53,8 @@ export function CheckoutForm({ lines, initial, payment, countries, locale }: Pro
     const money = (cents: number) => formatPrice(cents, quote.currency, locale);
     const free = quote.totalCents === 0;
     const sandbox = payment.provider === 'sandbox';
+    /** Sobre el límite del SRI no se puede facturar a consumidor final. */
+    const withBilling = !!quote.invoiceOffered && (wantsInvoice || !!quote.billingRequired);
     const noShipping = quote.shippingRequired && city !== '' && !quoting && quote.shippingOptions.length === 0;
     /** Otro destino puede tener otras formas de envío: se vuelve a elegir la más barata. */
     function change(next: Partial<typeof address>) {
@@ -66,7 +70,8 @@ export function CheckoutForm({ lines, initial, payment, countries, locale }: Pro
             if (!input) {
                 const customerEmail = email.trim().toLowerCase();
                 const paymentToken = free ? '' : sandbox ? 'tok_ok' : await tokenizeCard(payment, customerEmail, card);
-                input = { key: crypto.randomUUID(), customerEmail, address: { ...address, city }, paymentToken, expectedTotalCents: quote.totalCents, shippingRateId: quote.shipping?.id, discountCode: (!quote.discountIssue && quote.discountCode) || undefined };
+                input = { key: crypto.randomUUID(), customerEmail, address: { ...address, city }, paymentToken, expectedTotalCents: quote.totalCents, shippingRateId: quote.shipping?.id, discountCode: (!quote.discountIssue && quote.discountCode) || undefined,
+                    billing: withBilling ? { ...billing, idNumber: billing.idNumber.trim(), name: billing.name.trim(), address: billing.address?.trim() || undefined } : undefined };
             }
             unanswered.current = input;
             const result = await pay(input);
@@ -114,6 +119,30 @@ export function CheckoutForm({ lines, initial, payment, countries, locale }: Pro
                                 <strong>{o.priceCents ? money(o.priceCents) : 'Gratis'}</strong>
                             </label>
                         ))}
+                    </fieldset>
+                )}
+
+                {quote.invoiceOffered && !free && (
+                    <fieldset disabled={paying}>
+                        <legend>Factura</legend>
+                        {quote.billingRequired ? <p className="muted">Por el valor de tu compra la factura necesita tu identificación.</p> : (
+                            <label className="option"><input type="checkbox" checked={wantsInvoice} onChange={(e) => setWantsInvoice(e.target.checked)} /><span>Quiero la factura con mis datos</span></label>
+                        )}
+                        {withBilling ? (
+                            <>
+                                <div className="pair">
+                                    <label>Documento <select value={billing.idType} onChange={(e) => setBilling({ ...billing, idType: e.target.value as Billing['idType'] })}>
+                                        <option value="CEDULA">Cédula</option><option value="RUC">RUC</option><option value="PASSPORT">Pasaporte</option>
+                                    </select></label>
+                                    <label>Número <input value={billing.idNumber} onChange={(e) => setBilling({ ...billing, idNumber: e.target.value })} required inputMode={billing.idType === 'PASSPORT' ? 'text' : 'numeric'}
+                                        pattern={billing.idType === 'CEDULA' ? '[0-9]{10}' : billing.idType === 'RUC' ? '[0-9]{13}' : '[A-Za-z0-9\\-]{3,20}'}
+                                        title={billing.idType === 'CEDULA' ? '10 dígitos' : billing.idType === 'RUC' ? '13 dígitos' : 'De 3 a 20 letras o números'} maxLength={20} /></label>
+                                </div>
+                                <label>Nombre o razón social <input autoComplete="name" value={billing.name} onChange={(e) => setBilling({ ...billing, name: e.target.value })} required maxLength={300} /></label>
+                                <label>Dirección de facturación (opcional) <input value={billing.address} onChange={(e) => setBilling({ ...billing, address: e.target.value })} maxLength={300} /></label>
+                            </>
+                        ) : <p className="muted">Sin tus datos se emite a consumidor final.</p>}
+                        <p className="muted">La factura electrónica llega a tu correo.</p>
                     </fieldset>
                 )}
 

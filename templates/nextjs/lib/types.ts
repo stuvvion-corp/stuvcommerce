@@ -19,10 +19,11 @@ export type Cart = { id: string; status: string; currency: string; lines: CartLi
 export type ShippingOption = { id: string; name: string; priceCents: number; minDays: number | null; maxDays: number | null };
 export type Quote = {
     currency: string; subtotalCents: number; discountCents: number; discountCode: string | null; discountIssue: string | null; shippingRequired: boolean;
-    shippingOptions: ShippingOption[]; shipping: ShippingOption | null; totalCents: number;
+    shippingOptions: ShippingOption[]; shipping: ShippingOption | null; totalCents: number; invoiceOffered?: boolean; billingRequired?: boolean;
 };
+export type Billing = { idType: 'CEDULA' | 'RUC' | 'PASSPORT'; idNumber: string; name: string; address?: string };
 export type Checkout = { id: string; status: 'PROCESSING' | 'ROLLING_BACK' | 'COMPLETED' | 'FAILED' | 'UNDER_REVIEW'; failureReason: string | null; orderId: string | null; totalCents: number | null; currency: string | null };
 export type PaymentConfig = { provider: string; environment: 'stg' | 'prod' | null; clientAppCode: string | null; clientAppKey: string | null };
 export type Address = { recipient: string; line1: string; city: string; postalCode: string; country: string };
 export type QuoteInput = { country?: string; city?: string; shippingRateId?: string; discountCode?: string; customerEmail?: string };
-export type PayInput = { key: string; customerEmail: string; address: Address; paymentToken: string; expectedTotalCents: number; shippingRateId?: string; discountCode?: string };
+export type PayInput = { key: string; customerEmail: string; address: Address; paymentToken: string; expectedTotalCents: number; shippingRateId?: string; discountCode?: string; billing?: Billing };

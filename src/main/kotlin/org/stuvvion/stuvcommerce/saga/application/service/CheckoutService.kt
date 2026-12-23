@@ -13,6 +13,7 @@ import org.stuvvion.stuvcommerce.saga.domain.model.SagaTotals
 import org.stuvvion.stuvcommerce.carts.api.CartsApi
 import org.stuvvion.stuvcommerce.customers.api.CustomersApi
 import org.stuvvion.stuvcommerce.entitlements.api.EntitlementsGate
+import org.stuvvion.stuvcommerce.invoicing.api.InvoicingApi
 import org.stuvvion.stuvcommerce.orders.api.OrdersApi
 import org.stuvvion.stuvcommerce.payments.api.PaymentOutcomeListener
 import org.stuvvion.stuvcommerce.payments.api.PaymentsApi
@@ -46,19 +47,22 @@ class CheckoutService(
     private val catalog: CatalogApi,
     private val promotions: PromotionsApi,
     private val pricer: CheckoutPricer,
+    private val invoicing: InvoicingApi,
     private val tx: TransactionRunner,
     private val clock: Clock,
 ) : StartCheckout, QueryCheckout, ManageSagas, PaymentOutcomeListener {
 
     override suspend fun start(cmd: CheckoutCommand): CheckoutView {
         validate(cmd.customerEmail, cmd.currency, cmd.lines, cmd.address, cmd.paymentToken)
-        return launch(cmd.organizationId, cmd.idempotencyKey) {
+        return launch(cmd.organizationId, cmd.idempotencyKey) { checkoutId ->
             val lines = cmd.lines.groupBy { it.sku }.map { (sku, same) ->
                 val p = catalog.sellable(cmd.organizationId, sku) ?: throw ConflictException("product_unavailable: $sku")
                 if (p.currency != cmd.currency) throw ConflictException("currency_mismatch: $sku")
                 SagaLine(p.sku, same.sumOf { it.quantity }, p.name, p.unitCents)
             }
-            purchase(cmd.organizationId, cmd.customerEmail, cmd.currency, lines, cmd.address, cmd.paymentToken, null, cmd.shippingRateId, cmd.discountCode)
+            purchase(cmd.organizationId, cmd.customerEmail, cmd.currency, lines, cmd.address, cmd.paymentToken, null, cmd.shippingRateId, cmd.discountCode).also {
+                invoicing.checkout(cmd.organizationId, checkoutId, cmd.currency, it.totals.totalOf(it.lines), cmd.billing)
+            }
         }
     }
 
@@ -77,6 +81,7 @@ class CheckoutService(
             purchase(org, email, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents) }, address, cmd.paymentToken, customer?.id, cmd.shippingRateId, cmd.discountCode).also {
                 val total = it.totals.totalOf(it.lines)
                 if (total != cmd.expectedTotalCents) throw ConflictException("price_changed: the total is now $total")
+                invoicing.checkout(org, checkoutId, cart.currency, total, cmd.billing)
             }
         }
     }
@@ -85,7 +90,9 @@ class CheckoutService(
         val customer = customers.authenticate(cmd.organizationId, cmd.customerToken)
         val cart = carts.snapshot(cmd.organizationId, cmd.cartId, customer?.id)
         val email = customer?.email ?: cmd.customerEmail?.trim()?.lowercase()?.ifEmpty { null }
-        return pricer.quote(PricingRequest(cmd.organizationId, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents) }, cmd.country?.trim()?.ifEmpty { null }, cmd.city, cmd.shippingRateId, cmd.discountCode, email))
+        val quote = pricer.quote(PricingRequest(cmd.organizationId, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents) }, cmd.country?.trim()?.ifEmpty { null }, cmd.city, cmd.shippingRateId, cmd.discountCode, email))
+        val offer = invoicing.offer(cmd.organizationId, quote.currency, quote.totalCents)
+        return quote.copy(invoiceOffered = offer.offered, billingRequired = offer.dataRequired)
     }
 
     /** Compra con todos sus importes ya decididos. */

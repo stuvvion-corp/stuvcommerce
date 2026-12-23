@@ -169,7 +169,7 @@ class StuvcommerceApplicationTests {
     fun `the application role can delete only where it has to`() {
         DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c ->
             val rs = c.createStatement().executeQuery("SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND has_table_privilege('stuvcommerce_app', oid, 'DELETE') ORDER BY 1")
-            assertEquals(listOf("cart_item", "catalog_category", "catalog_product_category", "catalog_variant", "customers_address", "observability_request", "promotions_redemption"), buildList { while (rs.next()) add(rs.getString(1)) })
+            assertEquals(listOf("cart_item", "catalog_category", "catalog_product_category", "catalog_variant", "customers_address", "invoicing_buyer", "observability_request", "promotions_redemption"), buildList { while (rs.next()) add(rs.getString(1)) })
         }
     }
 

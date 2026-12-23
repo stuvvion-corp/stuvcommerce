@@ -1,7 +1,7 @@
 # Plantillas de tienda
 
 ## `nextjs/`
-Tienda completa lista para publicar: catálogo con buscador, orden y páginas; categorías; producto con variantes; carrito; envío, descuento y pago con tarjeta; página del pedido; SEO (datos estructurados, `sitemap.xml`, `robots.txt`); modo claro y oscuro. Next.js 16 y React 19, sin otras dependencias.
+Tienda completa lista para publicar: catálogo con buscador, orden y páginas; categorías; producto con variantes; carrito; envío, descuento, datos para la factura electrónica y pago con tarjeta; página del pedido; SEO (datos estructurados, `sitemap.xml`, `robots.txt`); modo claro y oscuro. Next.js 16 y React 19, sin otras dependencias.
 
 ```bash
 cp -r templates/nextjs mi-tienda && cd mi-tienda
