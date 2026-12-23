@@ -11,7 +11,7 @@ import kotlin.test.Test
 class ArchitectureTest {
     private val base = "org.stuvvion.stuvcommerce"
     private val imported = ClassFileImporter().withImportOption(ImportOption.DoNotIncludeTests()).importPackages(base)
-    private val contexts = listOf("catalog", "inventory", "orders", "payments", "shipping", "saga", "outbox", "entitlements", "storefront", "stores", "customers", "carts", "observability")
+    private val contexts = listOf("catalog", "inventory", "orders", "payments", "shipping", "saga", "outbox", "entitlements", "storefront", "stores", "customers", "carts", "observability", "promotions")
 
     @Test fun `domain does not depend on adapters, application or Spring`() {
         noClasses().that().resideInAPackage("..domain..").should().dependOnClassesThat()

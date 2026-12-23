@@ -2,6 +2,7 @@ package org.stuvvion.stuvcommerce.carts.domain.model
 
 import java.time.Instant
 import java.util.UUID
+import org.stuvvion.stuvcommerce.catalog.api.SellableProduct
 
 enum class CartStatus { OPEN, CHECKOUT, CONVERTED, MERGED }
 
@@ -16,7 +17,7 @@ data class Cart(
 enum class CartLineIssue { UNAVAILABLE, CURRENCY_MISMATCH, INSUFFICIENT_STOCK }
 
 /** Línea con el precio de catálogo de AHORA: el carrito no guarda precios. */
-data class PricedCartLine(val sku: String, val name: String?, val quantity: Int, val unitCents: Long, val issue: CartLineIssue?) {
+data class PricedCartLine(val sku: String, val product: SellableProduct?, val quantity: Int, val unitCents: Long, val issue: CartLineIssue?) {
     val lineCents: Long get() = Math.multiplyExact(unitCents, quantity.toLong())
 }
 

@@ -3,6 +3,7 @@ package org.stuvvion.stuvcommerce.orders.application.service
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+import org.stuvvion.stuvcommerce.orders.api.OrderCharges
 import org.stuvvion.stuvcommerce.orders.api.OrderSummary
 import org.stuvvion.stuvcommerce.orders.api.OrdersApi
 import org.stuvvion.stuvcommerce.orders.api.PricedLine
@@ -16,12 +17,12 @@ import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
 
 class OrderService(private val repo: OrderRepository, private val tx: TransactionRunner, private val clock: Clock) : OrdersApi, QueryOrders {
 
-    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?): OrderSummary {
+    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges): OrderSummary {
         val now = clock.instant()
-        val total = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) }
+        val total = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) } - charges.discountCents + charges.shippingCents
         val o = Order(
             UUID.randomUUID(), organizationId, ref, OrderStatus.PENDING, customerEmail, currency, total, null,
-            lines.map { OrderLine(it.sku, it.name, it.quantity, it.unitCents) }, now, now, customerId,
+            lines.map { OrderLine(it.sku, it.name, it.quantity, it.unitCents) }, now, now, customerId, charges,
         )
         return tx.inTransaction { repo.insertIfAbsent(o) }.toSummary()
     }

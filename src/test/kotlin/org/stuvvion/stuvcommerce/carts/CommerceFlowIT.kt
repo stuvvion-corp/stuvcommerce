@@ -18,6 +18,25 @@ import org.springframework.r2dbc.connection.R2dbcTransactionManager
 import org.springframework.r2dbc.core.DatabaseClient
 import org.springframework.r2dbc.core.awaitOne
 import org.springframework.transaction.reactive.TransactionalOperator
+import org.stuvvion.stuvcommerce.catalog.adapter.output.persistence.R2dbcCategoryRepository
+import org.stuvvion.stuvcommerce.catalog.application.port.input.ProductInput
+import org.stuvvion.stuvcommerce.catalog.application.port.input.VariantInput
+import org.stuvvion.stuvcommerce.catalog.domain.model.ProductStatus
+import org.stuvvion.stuvcommerce.orders.api.OrderCharges
+import org.stuvvion.stuvcommerce.orders.application.service.FulfillmentService
+import org.stuvvion.stuvcommerce.orders.domain.model.OrderStatus
+import org.stuvvion.stuvcommerce.promotions.adapter.output.persistence.R2dbcDiscountRepository
+import org.stuvvion.stuvcommerce.promotions.application.port.input.DiscountInput
+import org.stuvvion.stuvcommerce.promotions.application.service.DiscountService
+import org.stuvvion.stuvcommerce.promotions.domain.model.DiscountKind
+import org.stuvvion.stuvcommerce.saga.application.port.input.CheckoutCommand
+import org.stuvvion.stuvcommerce.saga.application.port.input.LineRequest
+import org.stuvvion.stuvcommerce.saga.application.port.input.QuoteCommand
+import org.stuvvion.stuvcommerce.saga.application.service.CheckoutPricer
+import org.stuvvion.stuvcommerce.shared.domain.InvalidInputException
+import org.stuvvion.stuvcommerce.shipping.adapter.output.persistence.R2dbcShippingRateRepository
+import org.stuvvion.stuvcommerce.shipping.api.ShipmentUpdate
+import org.stuvvion.stuvcommerce.shipping.application.port.input.ShippingRateInput
 import org.stuvvion.stuvcommerce.carts.adapter.output.persistence.R2dbcCartRepository
 import org.stuvvion.stuvcommerce.carts.application.port.input.Shopper
 import org.stuvvion.stuvcommerce.carts.application.service.CartService
@@ -100,8 +119,10 @@ class CommerceFlowIT {
     }
 
     private val gateway = CountingGateway()
-    private val catalog = CatalogService(R2dbcProductRepository(db), gate, clock)
     private val inventory = InventoryService(R2dbcStockRepository(db), tx, clock)
+    private val catalog = CatalogService(R2dbcProductRepository(db), R2dbcCategoryRepository(db), inventory, gate, tx, clock)
+    private val shipping = ShippingService(R2dbcShipmentRepository(db), R2dbcShippingRateRepository(db), clock)
+    private val discounts = DiscountService(R2dbcDiscountRepository(db), tx, clock)
     private val orders = OrderService(R2dbcOrderRepository(db), tx, clock)
     private val customers = CustomerService(R2dbcCustomerRepository(db), BcryptPasswordHasher(), tx, clock)
     private val carts = CartService(R2dbcCartRepository(db), catalog, inventory, customers, stores, tx, clock)
@@ -110,17 +131,23 @@ class CommerceFlowIT {
     private val sagas = R2dbcSagaRepository(db)
     private val orchestrator = SagaOrchestrator(
         sagas,
-        listOf(ReserveStockHandler(inventory, carts), CreateOrderHandler(catalog, orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, ShippingService(R2dbcShipmentRepository(db), clock)), FinalizeHandler(inventory, orders, carts, customers)),
+        listOf(ReserveStockHandler(inventory, carts, discounts), CreateOrderHandler(orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
         RecordingOutbox(), tx, clock, RetryPolicy(2, Duration.ofSeconds(2), Duration.ofSeconds(30)), Duration.ofSeconds(60),
     )
-    private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, tx, clock)
+    private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, catalog, discounts, CheckoutPricer(shipping, discounts), tx, clock)
+    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, tx, clock)
     private val resolution = PaymentResolutionService(payments, paymentRepo, gateway, gateway, checkout, clock)
 
     private val org = UUID.randomUUID()
     private val guest = Shopper(org, null, null)
     private val address = SagaAddress("Ana Pérez", "Av. Principal 123", "Quito", "170150", "EC")
 
-    private suspend fun product(sku: String = "CAFE", price: Long = 1000, stock: Long = 10) { catalog.create(org, sku, "Café $sku", price, "USD"); inventory.setOnHand(org, sku, stock) }
+    private suspend fun product(sku: String = "CAFE", price: Long = 1000, stock: Long = 10) {
+        products[sku] = catalog.create(org, ProductInput("Café $sku", "USD", listOf(VariantInput(sku, price)), status = ProductStatus.ACTIVE)).id
+        inventory.setOnHand(org, sku, stock)
+    }
+    private val products = mutableMapOf<String, UUID>()
+    private suspend fun reprice(price: Long, sku: String = "CAFE") = catalog.replace(org, products.getValue(sku), ProductInput("Café $sku", "USD", listOf(VariantInput(sku, price)), status = ProductStatus.ACTIVE))
     private suspend fun cartWith(quantity: Int = 2, shopper: Shopper = guest) = carts.open(shopper, "USD").cart.id.also { carts.setQuantity(shopper, it, "cafe", quantity) }
     private fun buy(cart: UUID, key: String = "key-" + UUID.randomUUID(), pay: String = "tok_ok", total: Long = 2000, token: String? = null, email: String? = "ana@example.com") =
         CartCheckoutCommand(org, key, cart, token, email, address, null, pay, total)
@@ -162,14 +189,14 @@ class CommerceFlowIT {
     @Test fun `prices and stock are always current and a stale total is not charged`() = runBlocking<Unit> {
         product()
         val cart = cartWith()
-        catalog.update(org, "CAFE", null, 1500, null)
+        reprice(1500)
         assertEquals(3000, carts.get(guest, cart).subtotalCents)
         assertFailsWith<ConflictException> { checkout.startFromCart(buy(cart, total = 2000)) }
         assertTrue(carts.get(guest, cart).readyForCheckout)                       // el intento fallido no lo dejó bloqueado
         inventory.setOnHand(org, "CAFE", 1)
         assertEquals(CartLineIssue.INSUFFICIENT_STOCK, carts.get(guest, cart).lines.single().issue)
         assertFailsWith<ConflictException> { checkout.startFromCart(buy(cart, total = 3000)) }
-        catalog.update(org, "CAFE", null, null, false)
+        catalog.setStatus(org, products.getValue("CAFE"), ProductStatus.DRAFT)
         assertEquals(CartLineIssue.UNAVAILABLE, carts.get(guest, cart).lines.single().issue)
         assertEquals(0, gateway.charges.size)
     }
@@ -342,6 +369,75 @@ class CommerceFlowIT {
         money.count(org, WebhookResult.ACCEPTED, last)
         clock.advance(Duration.ofMinutes(1))
         assertEquals(NoticeHealth(1, 3, 0, last), money.notices(org, from, clock.instant()))
+    }
+
+    private suspend fun rate(name: String = "Quito", price: Long = 300, freeFrom: Long? = null, cities: List<String> = listOf("QUITO"), active: Boolean = true) =
+        shipping.create(org, ShippingRateInput(name, "USD", price, freeFrom, listOf("EC"), cities, 1, 2, active, 0))
+    private suspend fun code(code: String, kind: DiscountKind = DiscountKind.PERCENT, percent: Int? = 10, limit: Int? = null, once: Boolean = false) =
+        discounts.create(org, DiscountInput(code, kind, percent, null, null, 0, limit, once, null, null, true))
+
+    @Test fun `shipping and discount are charged, frozen in the order and shown in the quote`() = runBlocking<Unit> {
+        product()
+        val quito = rate(); rate("Gratis desde 50", 900, 5000, emptyList()); code("HOLA10")
+        val cart = cartWith()
+        val quote = checkout.quote(QuoteCommand(org, cart, null, null, "EC", " quitó ", quito.id, "hola10"))
+        assertEquals(listOf(2000L, 200L, 2100L), listOf(quote.subtotalCents, quote.discountCents, quote.totalCents))
+        assertEquals(listOf("Quito", "Gratis desde 50"), quote.shippingOptions.map { it.name })
+        assertFailsWith<ConflictException> { checkout.startFromCart(buy(cart, total = 2000).copy(shippingRateId = quito.id, discountCode = "HOLA10")) }
+        assertEquals(0, discounts.list(org).single().used)                         // el intento fallido no gastó el código
+        assertEquals("COMPLETED", checkout.startFromCart(buy(cart, total = 2100).copy(shippingRateId = quito.id, discountCode = "HOLA10")).status)
+        reprice(9900)
+        val order = orders.list(org, 10, null, null).single()
+        assertEquals(OrderCharges(200, "HOLA10", 300, "Quito") to 2100L, order.charges to order.totalCents)
+        assertEquals(2100, gateway.charges.single().amountCents)
+        assertEquals(1, discounts.list(org).single().used)
+    }
+
+    @Test fun `the last use of a code is given to one purchase and comes back if the card is declined`() = runBlocking<Unit> {
+        product(stock = 100); code("UNICO", limit = 1)
+        val declined = buy(cartWith(), pay = "tok_declined", total = 1800).copy(discountCode = "UNICO")
+        assertEquals("FAILED", checkout.startFromCart(declined).status)
+        assertEquals(0, discounts.list(org).single().used)
+        val carts = List(5) { cartWith() }
+        val results = carts.map { async(Dispatchers.Default) { runCatching { checkout.startFromCart(buy(it, total = 1800).copy(discountCode = "UNICO")) } } }.awaitAll()
+        assertEquals(1, results.count { it.isSuccess }, results.toString())
+        assertEquals(1, discounts.list(org).single().used)
+    }
+
+    @Test fun `a code for one use per customer cannot be used twice at the same time`() = runBlocking<Unit> {
+        product(stock = 100); code("BIENVENIDA", once = true)
+        val results = List(4) { cartWith() }.map { async(Dispatchers.Default) { runCatching { checkout.startFromCart(buy(it, total = 1800).copy(discountCode = "BIENVENIDA")) } } }.awaitAll()
+        assertEquals(1, results.count { it.isSuccess }, results.toString())
+        assertEquals("COMPLETED", checkout.startFromCart(buy(cartWith(), total = 1800, email = "luis@example.com").copy(discountCode = "BIENVENIDA")).status)
+        assertEquals(2, discounts.list(org).single().used)
+    }
+
+    @Test fun `the merchant ships an order and refunds it once, putting the stock back`() = runBlocking<Unit> {
+        product()
+        checkout.startFromCart(buy(cartWith()))
+        val id = orders.list(org, 10, null, null).single().id
+        suspend fun shipment() = shipping.forOrders(org, listOf(id)).getValue(id)
+        assertEquals("CREATED" to null, shipment().status to shipment().tracking)
+        assertFailsWith<NotFoundException> { fulfillment.updateShipment(UUID.randomUUID(), id, ShipmentUpdate(false, null, null, null)) }
+        assertFailsWith<InvalidInputException> { fulfillment.updateShipment(org, id, ShipmentUpdate(false, null, null, "javascript:alert(1)")) }
+        fulfillment.updateShipment(org, id, ShipmentUpdate(true, "Servientrega", "123", "https://example.com/123"))
+        fulfillment.updateShipment(org, id, ShipmentUpdate(false, "Servientrega", "124", null))   // corregir la guía no lo devuelve a "enviado"
+        assertEquals("DELIVERED" to "124", shipment().status to shipment().tracking)
+        val refunds = List(4) { async(Dispatchers.Default) { runCatching { fulfillment.refund(org, id, restock = true) } } }.awaitAll()
+        assertTrue(refunds.any { it.isSuccess })
+        assertEquals(OrderStatus.REFUNDED, orders.get(org, id).status)
+        assertEquals(10, inventory.get(org, "CAFE").onHand)
+        assertEquals("DELIVERED", shipment().status)
+        assertFailsWith<ConflictException> { fulfillment.updateShipment(org, id, ShipmentUpdate(false, null, null, null)) }
+    }
+
+    @Test fun `a purchase without a cart also pays for shipping`() = runBlocking<Unit> {
+        product(); rate()
+        val direct = CheckoutCommand(org, "key-directa-1", "ana@example.com", "USD", listOf(LineRequest("CAFE", 1)), address, "tok_ok")
+        assertFailsWith<InvalidInputException> { checkout.start(direct) }
+        val quito = shipping.list(org).single()
+        assertEquals(1300, checkout.start(direct.copy(shippingRateId = quito.id)).totalCents)
+        assertFailsWith<ConflictException> { checkout.start(direct.copy(idempotencyKey = "key-directa-2", address = address.copy(city = "Loja"))) }
     }
 
     companion object {

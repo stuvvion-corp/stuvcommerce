@@ -95,10 +95,16 @@ class CartService(
             cart.status == CartStatus.CHECKOUT -> throw ConflictException("this cart already has a payment in progress")
             else -> throw ConflictException("this cart is closed")
         }
+        purchasable(cart)
+    }
+
+    override suspend fun snapshot(organizationId: UUID, cartId: UUID, customerId: UUID?): CartSnapshot = purchasable(visible(repo.find(organizationId, cartId), customerId))
+
+    private suspend fun purchasable(cart: Cart): CartSnapshot {
         val priced = price(cart)
         if (priced.lines.isEmpty()) throw InvalidInputException("the cart is empty")
         priced.lines.firstOrNull { it.issue != null }?.let { throw ConflictException("${it.issue!!.name.lowercase()}: ${it.sku}") }
-        CartSnapshot(cart.currency, priced.lines.map { CartLineSnapshot(it.sku, it.quantity) }, priced.subtotalCents)
+        return CartSnapshot(cart.currency, priced.lines.map { CartLineSnapshot(it.sku, it.quantity, it.product!!.name, it.unitCents) })
     }
 
     /** Si el comprador abrió otro carrito mientras tanto, solo puede quedar uno abierto: el recuperado se une a ese. */
@@ -141,10 +147,10 @@ class CartService(
             val p = catalog.sellable(cart.organizationId, item.sku)
             when {
                 p == null -> PricedCartLine(item.sku, null, item.quantity, 0, CartLineIssue.UNAVAILABLE)
-                p.currency != cart.currency -> PricedCartLine(item.sku, p.name, item.quantity, 0, CartLineIssue.CURRENCY_MISMATCH)
+                p.currency != cart.currency -> PricedCartLine(item.sku, p, item.quantity, 0, CartLineIssue.CURRENCY_MISMATCH)
                 // Con una compra en curso, el propio carrito ya tiene su stock apartado: no se marca como agotado.
-                cart.status == CartStatus.OPEN && (stock[item.sku] ?: 0) < item.quantity -> PricedCartLine(item.sku, p.name, item.quantity, p.unitCents, CartLineIssue.INSUFFICIENT_STOCK)
-                else -> PricedCartLine(item.sku, p.name, item.quantity, p.unitCents, null)
+                cart.status == CartStatus.OPEN && (stock[item.sku] ?: 0) < item.quantity -> PricedCartLine(item.sku, p, item.quantity, p.unitCents, CartLineIssue.INSUFFICIENT_STOCK)
+                else -> PricedCartLine(item.sku, p, item.quantity, p.unitCents, null)
             }
         })
     }

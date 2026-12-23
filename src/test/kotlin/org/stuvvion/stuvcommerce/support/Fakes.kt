@@ -6,6 +6,17 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
+import org.stuvvion.stuvcommerce.catalog.api.CatalogApi
+import org.stuvvion.stuvcommerce.catalog.api.SellableProduct
+import org.stuvvion.stuvcommerce.orders.api.OrderCharges
+import org.stuvvion.stuvcommerce.promotions.api.DiscountIssue
+import org.stuvvion.stuvcommerce.promotions.api.DiscountResult
+import org.stuvvion.stuvcommerce.promotions.api.PromotionsApi
+import org.stuvvion.stuvcommerce.shipping.api.ShipmentUpdate
+import org.stuvvion.stuvcommerce.shipping.api.ShipmentView
+import org.stuvvion.stuvcommerce.shipping.api.ShippingAddress
+import org.stuvvion.stuvcommerce.shipping.api.ShippingApi
+import org.stuvvion.stuvcommerce.shipping.api.ShippingQuote
 import org.stuvvion.stuvcommerce.carts.api.CartLineSnapshot
 import org.stuvvion.stuvcommerce.carts.api.CartSnapshot
 import org.stuvvion.stuvcommerce.carts.api.CartsApi
@@ -91,7 +102,7 @@ class ScriptedHandler(override val step: SagaStep, private val calls: MutableLis
 
 class FakeOrdersApi : OrdersApi {
     var count = 0L
-    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
+    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
     override suspend fun summary(organizationId: UUID, ref: UUID): OrderSummary? = null
     override suspend fun confirm(organizationId: UUID, ref: UUID) {}
     override suspend fun cancel(organizationId: UUID, ref: UUID, reason: String) {}
@@ -106,8 +117,9 @@ class FakePaymentsApi : PaymentsApi {
 }
 
 /** Carrito de un solo uso con contenido fijo; anota lo que se le pide. */
-class FakeCartsApi(var snapshot: CartSnapshot = CartSnapshot("USD", listOf(CartLineSnapshot("SKU-1", 2)), 2000)) : CartsApi {
+class FakeCartsApi(var snapshot: CartSnapshot = CartSnapshot("USD", listOf(CartLineSnapshot("SKU-1", 2, "Café", 1000)))) : CartsApi {
     val calls = mutableListOf<String>()
+    override suspend fun snapshot(organizationId: UUID, cartId: UUID, customerId: UUID?) = snapshot
     override suspend fun beginCheckout(organizationId: UUID, cartId: UUID, customerId: UUID?, checkoutId: UUID): CartSnapshot { calls += "begin"; return snapshot }
     override suspend fun reopen(organizationId: UUID, checkoutId: UUID) { calls += "reopen" }
     override suspend fun convert(organizationId: UUID, checkoutId: UUID) { calls += "convert" }
@@ -122,9 +134,31 @@ class FakeCustomersApi : CustomersApi {
     override suspend fun recordGuest(organizationId: UUID, email: String, name: String) {}
 }
 
+class FakeCatalogApi : CatalogApi {
+    val products = mutableMapOf("SKU-1" to SellableProduct("SKU-1", "Café", 1000, "USD"))
+    override suspend fun sellable(organizationId: UUID, sku: String) = products[sku]
+}
+
+class FakeShippingApi : ShippingApi {
+    var quote = ShippingQuote(false, emptyList())
+    override suspend fun quote(organizationId: UUID, currency: String, country: String, city: String, orderCents: Long) = quote
+    override suspend fun create(organizationId: UUID, ref: UUID, orderId: UUID, address: ShippingAddress) {}
+    override suspend fun cancel(organizationId: UUID, ref: UUID) {}
+    override suspend fun update(organizationId: UUID, ref: UUID, update: ShipmentUpdate) {}
+    override suspend fun forOrders(organizationId: UUID, orderIds: Collection<UUID>) = emptyMap<UUID, ShipmentView>()
+}
+
+class FakePromotionsApi : PromotionsApi {
+    var result: DiscountResult = DiscountResult.Rejected(DiscountIssue.UNKNOWN)
+    val calls = mutableListOf<String>()
+    override suspend fun evaluate(organizationId: UUID, code: String, currency: String, subtotalCents: Long, customerEmail: String?) = result
+    override suspend fun redeem(organizationId: UUID, ref: UUID, code: String, customerEmail: String) { calls += "redeem:$code" }
+    override suspend fun release(organizationId: UUID, ref: UUID) { calls += "release" }
+}
+
 val ORG: UUID = UUID.fromString("11111111-1111-1111-1111-111111111111")
 
 fun newSaga(clock: Clock, id: UUID = UUID.randomUUID(), key: String = "idem-key-0001") = SagaState(
     id, ORG, key, SagaStatus.RUNNING, 0, 0, clock.instant(), null, null, "a@b.co", "USD", "tok_ok",
-    SagaAddress("N", "L1", "C", "P", "ES"), listOf(SagaLine("SKU-1", 2)), 0, clock.instant(), clock.instant(),
+    SagaAddress("N", "L1", "C", "P", "ES"), listOf(SagaLine("SKU-1", 2, "Café", 1000)), 0, clock.instant(), clock.instant(),
 )

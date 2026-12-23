@@ -10,6 +10,13 @@ import org.springframework.r2dbc.core.DatabaseClient
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.reactive.TransactionalOperator
 import org.springframework.web.reactive.function.client.WebClient
+import org.stuvvion.stuvcommerce.catalog.adapter.output.persistence.R2dbcCategoryRepository
+import org.stuvvion.stuvcommerce.catalog.application.service.CategoryService
+import org.stuvvion.stuvcommerce.orders.application.service.FulfillmentService
+import org.stuvvion.stuvcommerce.promotions.adapter.output.persistence.R2dbcDiscountRepository
+import org.stuvvion.stuvcommerce.promotions.application.service.DiscountService
+import org.stuvvion.stuvcommerce.saga.application.service.CheckoutPricer
+import org.stuvvion.stuvcommerce.shipping.adapter.output.persistence.R2dbcShippingRateRepository
 import org.stuvvion.stuvcommerce.carts.adapter.output.persistence.R2dbcCartRepository
 import org.stuvvion.stuvcommerce.carts.application.service.CartService
 import org.stuvvion.stuvcommerce.catalog.adapter.output.persistence.R2dbcProductRepository
@@ -99,10 +106,15 @@ class CommerceWiringConfig {
         ManagementUsageReporter(web, tokens, appKey, clock)
 
     // ---- Contextos ----
-    @Bean fun catalogService(db: DatabaseClient, gate: EntitlementsGate, clock: Clock) = CatalogService(R2dbcProductRepository(db), gate, clock)
+    @Bean fun catalogService(db: DatabaseClient, inventory: InventoryService, gate: EntitlementsGate, tx: TransactionRunner, clock: Clock) =
+        CatalogService(R2dbcProductRepository(db), R2dbcCategoryRepository(db), inventory, gate, tx, clock)
+    @Bean fun categoryService(db: DatabaseClient) = CategoryService(R2dbcCategoryRepository(db))
     @Bean fun inventoryService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = InventoryService(R2dbcStockRepository(db), tx, clock)
     @Bean fun orderService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = OrderService(R2dbcOrderRepository(db), tx, clock)
-    @Bean fun shippingService(db: DatabaseClient, clock: Clock) = ShippingService(R2dbcShipmentRepository(db), clock)
+    @Bean fun shippingService(db: DatabaseClient, clock: Clock) = ShippingService(R2dbcShipmentRepository(db), R2dbcShippingRateRepository(db), clock)
+    @Bean fun discountService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = DiscountService(R2dbcDiscountRepository(db), tx, clock)
+    @Bean fun fulfillmentService(db: DatabaseClient, shipping: ShippingService, payments: PaymentService, inventory: InventoryService, tx: TransactionRunner, clock: Clock) =
+        FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, tx, clock)
     @Bean fun storeService(db: DatabaseClient, gate: EntitlementsGate, outbox: OutboxService, tx: TransactionRunner, clock: Clock) =
         StoreService(R2dbcStoreRepository(db), gate, outbox, tx, clock)
     @Bean fun storeKeyService(db: DatabaseClient, stores: StoreService, clock: Clock) = StoreKeyService(R2dbcStoreKeyRepository(db), stores, clock)
@@ -149,8 +161,8 @@ class CommerceWiringConfig {
 
     // ---- Saga ----
     @Bean fun sagaOrchestrator(
-        db: DatabaseClient, catalog: CatalogService, inventory: InventoryService, orders: OrderService, payments: PaymentService, shipping: ShippingService,
-        carts: CartService, customers: CustomerService,
+        db: DatabaseClient, inventory: InventoryService, orders: OrderService, payments: PaymentService, shipping: ShippingService,
+        carts: CartService, customers: CustomerService, promotions: DiscountService,
         outbox: OutboxService, tx: TransactionRunner, clock: Clock,
         @Value("\${stuvcommerce.saga.max-attempts:8}") maxAttempts: Int,
         @Value("\${stuvcommerce.saga.backoff-base:PT2S}") base: Duration,
@@ -158,14 +170,14 @@ class CommerceWiringConfig {
         @Value("\${stuvcommerce.saga.lease:PT60S}") lease: Duration,
     ) = SagaOrchestrator(
         R2dbcSagaRepository(db),
-        listOf(ReserveStockHandler(inventory, carts), CreateOrderHandler(catalog, orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
+        listOf(ReserveStockHandler(inventory, carts, promotions), CreateOrderHandler(orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
         outbox, tx, clock, RetryPolicy(maxAttempts, base, cap), lease,
     )
 
     @Bean fun checkoutService(
         db: DatabaseClient, orchestrator: SagaOrchestrator, gate: EntitlementsGate, orders: OrderService, payments: PaymentService,
-        carts: CartService, customers: CustomerService, tx: TransactionRunner, clock: Clock,
-    ) = CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, payments, carts, customers, tx, clock)
+        carts: CartService, customers: CustomerService, catalog: CatalogService, shipping: ShippingService, promotions: DiscountService, tx: TransactionRunner, clock: Clock,
+    ) = CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, payments, carts, customers, catalog, promotions, CheckoutPricer(shipping, promotions), tx, clock)
 
     @Bean fun sagaRecoveryScheduler(checkout: CheckoutService, @Value("\${stuvcommerce.saga.recovery-batch:20}") batch: Int) = SagaRecoveryScheduler(checkout, batch)
 

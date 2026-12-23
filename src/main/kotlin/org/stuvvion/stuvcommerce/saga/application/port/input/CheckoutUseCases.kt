@@ -1,15 +1,17 @@
 package org.stuvvion.stuvcommerce.saga.application.port.input
 
 import java.util.UUID
+import org.stuvvion.stuvcommerce.promotions.api.DiscountIssue
 import org.stuvvion.stuvcommerce.saga.application.port.output.StepLogEntry
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaAddress
-import org.stuvvion.stuvcommerce.saga.domain.model.SagaLine
+import org.stuvvion.stuvcommerce.shipping.api.ShippingOption
 
 data class CheckoutCommand(
     val organizationId: UUID, val idempotencyKey: String, val customerEmail: String, val currency: String,
-    val lines: List<SagaLine>, val address: SagaAddress, val paymentToken: String,
-    val customerId: UUID? = null,
+    val lines: List<LineRequest>, val address: SagaAddress, val paymentToken: String,
+    val shippingRateId: UUID? = null, val discountCode: String? = null,
 )
+data class LineRequest(val sku: String, val quantity: Int)
 
 /** Compra de un carrito: las líneas, la moneda y los precios los pone el servidor. */
 data class CartCheckoutCommand(
@@ -19,6 +21,17 @@ data class CartCheckoutCommand(
     val address: SagaAddress?, val savedAddressId: UUID?, val paymentToken: String,
     /** Total que vio el comprador: si ya no coincide, no se cobra. */
     val expectedTotalCents: Long,
+    val shippingRateId: UUID? = null, val discountCode: String? = null,
+)
+
+/** Lo que costaría un carrito con ese destino, envío y código. No reserva ni gasta nada. */
+data class QuoteCommand(
+    val organizationId: UUID, val cartId: UUID, val customerToken: String?, val customerEmail: String?, val country: String?, val city: String?, val shippingRateId: UUID?, val discountCode: String?,
+)
+data class CheckoutQuote(
+    val currency: String, val subtotalCents: Long, val discountCents: Long, val discountCode: String?, val discountIssue: DiscountIssue?,
+    /** Hay que elegir una forma de envío para pagar. */
+    val shippingRequired: Boolean, val shippingOptions: List<ShippingOption>, val shipping: ShippingOption?, val totalCents: Long,
 )
 
 data class CheckoutView(val id: UUID, val status: String, val failureReason: String?, val orderId: UUID?, val totalCents: Long?, val currency: String?)
@@ -28,6 +41,7 @@ interface StartCheckout {
     suspend fun startFromCart(cmd: CartCheckoutCommand): CheckoutView
 }
 interface QueryCheckout {
+    suspend fun quote(cmd: QuoteCommand): CheckoutQuote
     suspend fun get(organizationId: UUID, id: UUID): CheckoutView
 }
 
