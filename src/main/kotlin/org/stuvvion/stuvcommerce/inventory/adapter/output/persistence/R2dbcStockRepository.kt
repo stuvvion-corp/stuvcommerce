@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.inventory.adapter.output.persistence
 
+import io.r2dbc.spi.Readable
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.flow.toList
@@ -9,6 +10,7 @@ import org.springframework.r2dbc.core.awaitRowsUpdated
 import org.springframework.r2dbc.core.flow
 import org.stuvvion.stuvcommerce.inventory.application.port.input.StockLevel
 import org.stuvvion.stuvcommerce.inventory.application.port.output.StockRepository
+import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.long
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.utc
 
 class R2dbcStockRepository(private val db: DatabaseClient) : StockRepository {
@@ -57,6 +59,16 @@ class R2dbcStockRepository(private val db: DatabaseClient) : StockRepository {
 
     override suspend fun find(org: UUID, sku: String): StockLevel? =
         db.sql("SELECT sku, on_hand, reserved FROM inventory_stock WHERE org_id = :org AND sku = :sku").bind("org", org).bind("sku", sku)
-            .map { r, _ -> StockLevel(r.get("sku", String::class.java)!!, r.get("on_hand", Long::class.javaObjectType)!!, r.get("reserved", Long::class.javaObjectType)!!) }
-            .awaitOneOrNull()
+            .map { r, _ -> r.toLevel() }.awaitOneOrNull()
+
+    override suspend fun findAll(org: UUID, skus: Set<String>): List<StockLevel> =
+        if (skus.isEmpty()) emptyList()
+        else db.sql("SELECT sku, on_hand, reserved FROM inventory_stock WHERE org_id = :org AND sku = ANY(:skus)").bind("org", org).bind("skus", skus.toTypedArray())
+            .map { r, _ -> r.toLevel() }.flow().toList()
+
+    override suspend fun add(org: UUID, sku: String, qty: Int) {
+        db.sql("UPDATE inventory_stock SET on_hand = on_hand + :q WHERE org_id = :org AND sku = :sku").bind("q", qty.toLong()).bind("org", org).bind("sku", sku).fetch().awaitRowsUpdated()
+    }
+
+    private fun Readable.toLevel() = StockLevel(get("sku", String::class.java)!!, long("on_hand")!!, long("reserved")!!)
 }

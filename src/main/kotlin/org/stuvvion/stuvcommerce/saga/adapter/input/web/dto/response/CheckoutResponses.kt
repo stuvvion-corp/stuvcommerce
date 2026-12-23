@@ -2,6 +2,8 @@ package org.stuvvion.stuvcommerce.saga.adapter.input.web.dto.response
 
 import java.time.Instant
 import java.util.UUID
+import org.stuvvion.stuvcommerce.saga.application.port.input.CheckoutQuote
+import org.stuvvion.stuvcommerce.shipping.api.ShippingOption
 import org.stuvvion.stuvcommerce.saga.application.port.input.CheckoutView
 import org.stuvvion.stuvcommerce.saga.application.port.output.StepLogEntry
 
@@ -10,3 +12,12 @@ data class StepLogResponse(val step: String, val direction: String, val outcome:
 
 fun CheckoutView.toResponse() = CheckoutResponse(id, status, failureReason, orderId, totalCents, currency)
 fun StepLogEntry.toResponse() = StepLogResponse(step, direction, outcome, detail, at)
+
+data class ShippingOptionResponse(val id: UUID, val name: String, val priceCents: Long, val minDays: Int?, val maxDays: Int?)
+/** `discountIssue`: por qué no se aplicó el código. `shippingRequired`: hay que elegir una de `shippingOptions` para pagar. `totalCents` ya incluye el envío elegido. */
+data class QuoteResponse(
+    val currency: String, val subtotalCents: Long, val discountCents: Long, val discountCode: String?, val discountIssue: String?, val shippingRequired: Boolean,
+    val shippingOptions: List<ShippingOptionResponse>, val shipping: ShippingOptionResponse?, val totalCents: Long,
+)
+private fun ShippingOption.toResponse() = ShippingOptionResponse(id, name, priceCents, minDays, maxDays)
+fun CheckoutQuote.toResponse() = QuoteResponse(currency, subtotalCents, discountCents, discountCode, discountIssue?.name, shippingRequired, shippingOptions.map { it.toResponse() }, shipping?.toResponse(), totalCents)

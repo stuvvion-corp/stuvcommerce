@@ -40,7 +40,9 @@ class InventoryService(
     }
 
     override suspend fun available(organizationId: UUID, skus: Collection<String>): Map<String, Long> =
-        skus.toSet().associateWith { sku -> repo.find(organizationId, sku)?.let { it.onHand - it.reserved } ?: 0L }
+        repo.findAll(organizationId, skus.toSet()).associate { it.sku to it.onHand - it.reserved }.let { found -> skus.toSet().associateWith { found[it] ?: 0L } }
+
+    override suspend fun restock(organizationId: UUID, lines: List<StockLine>) = lines.sortedBy { it.sku }.forEach { repo.add(organizationId, it.sku, it.quantity) }
 
     override suspend fun setOnHand(organizationId: UUID, sku: String, onHand: Long): StockLevel {
         if (onHand < 0) throw InvalidInputException("onHand must not be negative")

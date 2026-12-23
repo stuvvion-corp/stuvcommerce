@@ -13,5 +13,7 @@ interface StockRepository {
     suspend fun commitOne(org: UUID, ref: UUID, sku: String): Boolean
     suspend fun reservedSkus(org: UUID, ref: UUID): List<String>
     suspend fun setOnHand(org: UUID, sku: String, onHand: Long): Boolean
+    suspend fun add(org: UUID, sku: String, qty: Int)
     suspend fun find(org: UUID, sku: String): StockLevel?
+    suspend fun findAll(org: UUID, skus: Set<String>): List<StockLevel>
 }

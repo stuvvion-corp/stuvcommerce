@@ -14,11 +14,12 @@ import org.stuvvion.stuvcommerce.orders.application.port.input.QueryOrders
 import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.CUSTOMER_TOKEN_HEADER
 import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.organizationId
 import org.stuvvion.stuvcommerce.shared.domain.UnauthenticatedException
+import org.stuvvion.stuvcommerce.shipping.api.ShippingApi
 
 /** Pedidos del comprador con sesión. Los que hizo como invitado no aparecen: el correo no está verificado. */
 @RestController
 @RequestMapping("/store/v1/customers/me/orders")
-class StorefrontOrdersController(private val orders: QueryOrders, private val customers: CustomersApi) {
+class StorefrontOrdersController(private val orders: QueryOrders, private val customers: CustomersApi, private val shipping: ShippingApi) {
     @GetMapping
     suspend fun list(
         auth: Authentication, @RequestHeader(CUSTOMER_TOKEN_HEADER, required = false) token: String?,
@@ -26,6 +27,7 @@ class StorefrontOrdersController(private val orders: QueryOrders, private val cu
     ): OrderPageResponse {
         val customer = customers.authenticate(auth.organizationId(), token) ?: throw UnauthenticatedException("sign in required")
         val items = orders.listForCustomer(auth.organizationId(), customer.id, limit, before)
-        return OrderPageResponse(items.map { it.toResponse() }, if (items.size == limit.coerceIn(1, 100)) items.last().createdAt else null)
+        val shipments = shipping.forOrders(auth.organizationId(), items.map { it.id })
+        return OrderPageResponse(items.map { it.toResponse(shipments[it.id]) }, if (items.size == limit.coerceIn(1, 100)) items.last().createdAt else null)
     }
 }

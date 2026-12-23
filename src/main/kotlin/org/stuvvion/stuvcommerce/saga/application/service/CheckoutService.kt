@@ -4,6 +4,12 @@ import java.time.Clock
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import org.stuvvion.stuvcommerce.catalog.api.CatalogApi
+import org.stuvvion.stuvcommerce.promotions.api.PromotionsApi
+import org.stuvvion.stuvcommerce.saga.application.port.input.CheckoutQuote
+import org.stuvvion.stuvcommerce.saga.application.port.input.LineRequest
+import org.stuvvion.stuvcommerce.saga.application.port.input.QuoteCommand
+import org.stuvvion.stuvcommerce.saga.domain.model.SagaTotals
 import org.stuvvion.stuvcommerce.carts.api.CartsApi
 import org.stuvvion.stuvcommerce.customers.api.CustomersApi
 import org.stuvvion.stuvcommerce.entitlements.api.EntitlementsGate
@@ -37,13 +43,23 @@ class CheckoutService(
     private val payments: PaymentsApi,
     private val carts: CartsApi,
     private val customers: CustomersApi,
+    private val catalog: CatalogApi,
+    private val promotions: PromotionsApi,
+    private val pricer: CheckoutPricer,
     private val tx: TransactionRunner,
     private val clock: Clock,
 ) : StartCheckout, QueryCheckout, ManageSagas, PaymentOutcomeListener {
 
     override suspend fun start(cmd: CheckoutCommand): CheckoutView {
-        validate(cmd)
-        return launch(cmd.organizationId, cmd.idempotencyKey) { cmd }
+        validate(cmd.customerEmail, cmd.currency, cmd.lines, cmd.address, cmd.paymentToken)
+        return launch(cmd.organizationId, cmd.idempotencyKey) {
+            val lines = cmd.lines.groupBy { it.sku }.map { (sku, same) ->
+                val p = catalog.sellable(cmd.organizationId, sku) ?: throw ConflictException("product_unavailable: $sku")
+                if (p.currency != cmd.currency) throw ConflictException("currency_mismatch: $sku")
+                SagaLine(p.sku, same.sumOf { it.quantity }, p.name, p.unitCents)
+            }
+            purchase(cmd.organizationId, cmd.customerEmail, cmd.currency, lines, cmd.address, cmd.paymentToken, null, cmd.shippingRateId, cmd.discountCode)
+        }
     }
 
     override suspend fun startFromCart(cmd: CartCheckoutCommand): CheckoutView {
@@ -58,13 +74,34 @@ class CheckoutService(
                 else -> throw InvalidInputException("address is required")
             }
             val cart = carts.beginCheckout(org, cmd.cartId, customer?.id, checkoutId)
-            if (cart.subtotalCents != cmd.expectedTotalCents) throw ConflictException("price_changed: the total is now ${cart.subtotalCents}")
-            CheckoutCommand(org, cmd.idempotencyKey, email, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity) }, address, cmd.paymentToken, customer?.id).also(::validate)
+            purchase(org, email, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents) }, address, cmd.paymentToken, customer?.id, cmd.shippingRateId, cmd.discountCode).also {
+                val total = it.totals.totalOf(it.lines)
+                if (total != cmd.expectedTotalCents) throw ConflictException("price_changed: the total is now $total")
+            }
         }
     }
 
+    override suspend fun quote(cmd: QuoteCommand): CheckoutQuote {
+        val customer = customers.authenticate(cmd.organizationId, cmd.customerToken)
+        val cart = carts.snapshot(cmd.organizationId, cmd.cartId, customer?.id)
+        val email = customer?.email ?: cmd.customerEmail?.trim()?.lowercase()?.ifEmpty { null }
+        return pricer.quote(PricingRequest(cmd.organizationId, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents) }, cmd.country?.trim()?.ifEmpty { null }, cmd.city, cmd.shippingRateId, cmd.discountCode, email))
+    }
+
+    /** Compra con todos sus importes ya decididos. */
+    private class Purchase(val email: String, val currency: String, val lines: List<SagaLine>, val address: SagaAddress, val paymentToken: String, val customerId: UUID?, val totals: SagaTotals)
+
+    private suspend fun purchase(
+        org: UUID, email: String, currency: String, lines: List<SagaLine>, address: SagaAddress, token: String, customerId: UUID?, shippingRateId: UUID?, discountCode: String?,
+    ): Purchase {
+        validate(email, currency, lines.map { LineRequest(it.sku, it.quantity) }, address, token)
+        val totals = pricer.charge(PricingRequest(org, currency, lines, address.country, address.city, shippingRateId, discountCode, email))
+        if (token.isBlank() && totals.totalOf(lines) > 0) throw InvalidInputException("payment token is required")
+        return Purchase(email, currency, lines.sortedBy { it.sku }, address, token, customerId, totals)
+    }
+
     /** [build] corre en la misma transacción que crea la saga: si algo falla, el carrito no queda bloqueado. */
-    private suspend fun launch(org: UUID, key: String, build: suspend (UUID) -> CheckoutCommand): CheckoutView {
+    private suspend fun launch(org: UUID, key: String, build: suspend (UUID) -> Purchase): CheckoutView {
         if (key.length !in 8..128) throw InvalidInputException("Idempotency-Key must be 8-128 characters")
         val id = UUID.nameUUIDFromBytes("$org|$key".toByteArray())
         // Un reintento del mismo checkout (misma Idempotency-Key) nunca consume cuota ni crea otra saga.
@@ -78,14 +115,14 @@ class CheckoutService(
         if (!payments.ready(org)) throw ConflictException("payments_not_configured: the store cannot take payments yet")
         val now = clock.instant()
         val (saved, created) = tx.inTransaction {
-            val cmd = build(id)
+            val p = build(id)
+            p.totals.discountCode?.let { promotions.redeem(org, id, it, p.email) }
             repo.insertIfAbsent(
                 SagaState(
                     id = id, organizationId = org, idempotencyKey = key,
                     status = SagaStatus.RUNNING, cursor = 0, attempts = 0, nextAttemptAt = now, failureReason = null, resumeStatus = null,
-                    customerEmail = cmd.customerEmail, currency = cmd.currency, paymentToken = cmd.paymentToken, address = cmd.address, lines = cmd.lines.groupBy { it.sku }
-                        .map { (sku, l) -> SagaLine(sku, l.sumOf { it.quantity }) }.sortedBy { it.sku },
-                    version = 0, createdAt = now, updatedAt = now, customerId = cmd.customerId,
+                    customerEmail = p.email, currency = p.currency, paymentToken = p.paymentToken, address = p.address, lines = p.lines,
+                    version = 0, createdAt = now, updatedAt = now, customerId = p.customerId, totals = p.totals,
                 ),
             )
         }
@@ -136,13 +173,12 @@ class CheckoutService(
         return CheckoutView(s.id, status, if (s.status == SagaStatus.COMPLETED) null else s.failureReason, if (showOrder) order?.id else null, if (showOrder) order?.totalCents else null, if (showOrder) order?.currency else null)
     }
 
-    private fun validate(c: CheckoutCommand) {
-        if (c.lines.isEmpty() || c.lines.size > 50) throw InvalidInputException("1 to 50 lines are required")
-        if (c.lines.any { it.quantity !in 1..1000 || it.sku.isBlank() }) throw InvalidInputException("invalid line")
-        if (!EMAIL.matches(c.customerEmail) || c.customerEmail.length > 254) throw InvalidInputException("invalid email")
-        if (c.currency.length != 3 || !c.currency.all { it in 'A'..'Z' }) throw InvalidInputException("invalid currency")
-        if (c.paymentToken.isBlank() || c.paymentToken.length > 200) throw InvalidInputException("payment token is required")
-        val a = c.address
+    private fun validate(email: String, currency: String, lines: List<LineRequest>, a: SagaAddress, token: String) {
+        if (lines.isEmpty() || lines.size > 50) throw InvalidInputException("1 to 50 lines are required")
+        if (lines.any { it.quantity !in 1..1000 || it.sku.isBlank() }) throw InvalidInputException("invalid line")
+        if (!EMAIL.matches(email) || email.length > 254) throw InvalidInputException("invalid email")
+        if (currency.length != 3 || !currency.all { it in 'A'..'Z' }) throw InvalidInputException("invalid currency")
+        if (token.length > 200) throw InvalidInputException("invalid payment token")
         if (listOf(a.recipient, a.line1, a.city, a.postalCode).any { it.isBlank() || it.length > 200 } || a.country.length != 2) throw InvalidInputException("invalid address")
     }
 

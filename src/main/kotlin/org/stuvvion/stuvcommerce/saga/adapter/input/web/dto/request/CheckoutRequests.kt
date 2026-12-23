@@ -10,14 +10,16 @@ import jakarta.validation.constraints.Size
 
 /**
  * Compra de un carrito. `customerEmail` es obligatorio sin sesión (con sesión se ignora). Dirección: `address`, o `savedAddressId` con sesión.
- * `expectedTotalCents` es el `subtotalCents` que se mostró: si el precio cambió, responde 409 `price_changed` y no se cobra.
+ * `expectedTotalCents` es el total que se mostró (`totalCents` de la cotización): si cambió, responde 409 `price_changed` y no se cobra.
  */
 data class CartCheckoutRequest(
     @field:Email @field:Size(max = 254) val customerEmail: String? = null,
     @field:Valid val address: AddressRequest? = null,
     val savedAddressId: java.util.UUID? = null,
-    @field:NotBlank @field:Size(max = 200) val paymentToken: String,
+    @field:Size(max = 200) val paymentToken: String = "",   // solo se omite si el total es 0
     @field:Min(0) val expectedTotalCents: Long,
+    val shippingRateId: java.util.UUID? = null,
+    @field:Size(max = 40) val discountCode: String? = null,
 )
 
 data class CheckoutLineRequest(@field:NotBlank @field:Size(max = 64) val sku: String, @field:Min(1) @field:Max(1000) val quantity: Int)
@@ -36,5 +38,13 @@ data class CheckoutRequest(
     @field:NotBlank @field:Size(min = 3, max = 3) val currency: String,
     @field:NotEmpty @field:Size(max = 50) @field:Valid val lines: List<CheckoutLineRequest>,
     @field:Valid val address: AddressRequest,
-    @field:NotBlank @field:Size(max = 200) val paymentToken: String,
+    @field:Size(max = 200) val paymentToken: String = "",   // solo se omite si el total es 0
+    val shippingRateId: java.util.UUID? = null,
+    @field:Size(max = 40) val discountCode: String? = null,
+)
+
+/** Todo es opcional: sin `country` no se calculan envíos. `customerEmail` permite comprobar los códigos de un solo uso por cliente. */
+data class QuoteRequest(
+    @field:Size(min = 2, max = 2) val country: String? = null, @field:Size(max = 200) val city: String? = null, val shippingRateId: java.util.UUID? = null,
+    @field:Size(max = 40) val discountCode: String? = null, @field:Size(max = 254) val customerEmail: String? = null,
 )

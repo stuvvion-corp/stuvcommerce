@@ -6,6 +6,17 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.test.runTest
+import org.stuvvion.stuvcommerce.promotions.api.DiscountIssue
+import org.stuvvion.stuvcommerce.promotions.api.DiscountResult
+import org.stuvvion.stuvcommerce.saga.application.port.input.LineRequest
+import org.stuvvion.stuvcommerce.saga.application.port.input.QuoteCommand
+import org.stuvvion.stuvcommerce.saga.application.service.CheckoutPricer
+import org.stuvvion.stuvcommerce.saga.domain.model.SagaTotals
+import org.stuvvion.stuvcommerce.shipping.api.ShippingOption
+import org.stuvvion.stuvcommerce.shipping.api.ShippingQuote
+import org.stuvvion.stuvcommerce.support.FakeCatalogApi
+import org.stuvvion.stuvcommerce.support.FakePromotionsApi
+import org.stuvvion.stuvcommerce.support.FakeShippingApi
 import org.stuvvion.stuvcommerce.customers.api.CustomerRef
 import org.stuvvion.stuvcommerce.customers.api.SavedAddress
 import org.stuvvion.stuvcommerce.entitlements.api.EntitlementsGate
@@ -42,15 +53,18 @@ class CheckoutServiceTest {
     private val payments = FakePaymentsApi()
     private val carts = FakeCartsApi()
     private val customers = FakeCustomersApi()
+    private val catalog = FakeCatalogApi()
+    private val shipping = FakeShippingApi()
+    private val promotions = FakePromotionsApi()
     private val gate = object : EntitlementsGate { override suspend fun forOrganization(organizationId: UUID) = ent }
     private val orchestrator = SagaOrchestrator(
         repo, SagaStep.entries.map { ScriptedHandler(it, calls) }, RecordingOutbox(), ImmediateTx(), clock,
         RetryPolicy(3, Duration.ofSeconds(2), Duration.ofSeconds(30)), Duration.ofSeconds(60),
     )
-    private val service = CheckoutService(repo, orchestrator, gate, orders, payments, carts, customers, ImmediateTx(), clock)
+    private val service = CheckoutService(repo, orchestrator, gate, orders, payments, carts, customers, catalog, promotions, CheckoutPricer(shipping, promotions), ImmediateTx(), clock)
 
     private fun cmd(key: String = "idem-key-0001", qty: Int = 1) = CheckoutCommand(
-        ORG, key, "buyer@example.com", "USD", listOf(SagaLine("SKU-1", qty)), SagaAddress("N", "L1", "C", "P", "ES"), "tok_ok",
+        ORG, key, "buyer@example.com", "USD", listOf(LineRequest("SKU-1", qty)), SagaAddress("N", "L1", "C", "P", "ES"), "tok_ok",
     )
 
     @Test fun `a repeated Idempotency-Key returns the same checkout and runs the saga once`() = runTest {
@@ -96,7 +110,7 @@ class CheckoutServiceTest {
     @Test fun `a cart checkout takes lines and currency from the server`() = runTest {
         assertEquals("COMPLETED", service.startFromCart(cart()).status)
         val saga = repo.sagas.values.single()
-        assertEquals(listOf(SagaLine("SKU-1", 2)), saga.lines)
+        assertEquals(listOf(SagaLine("SKU-1", 2, "Café", 1000)), saga.lines)
         assertEquals("USD", saga.currency)
         assertEquals("buyer@example.com", saga.customerEmail)
         assertEquals(null, saga.customerId)
@@ -129,5 +143,44 @@ class CheckoutServiceTest {
         assertFailsWith<ConflictException> { service.startFromCart(cart()) }
         assertFailsWith<ConflictException> { service.start(cmd()) }
         assertEquals(emptyList(), carts.calls)
+    }
+
+    private val courier = ShippingOption(UUID.randomUUID(), "Servientrega", 500, 1, 3)
+
+    @Test fun `the total adds the chosen shipping and takes off the discount`() = runTest {
+        shipping.quote = ShippingQuote(true, listOf(courier))
+        promotions.result = DiscountResult.Applied("HOLA10", 200, false)
+        service.startFromCart(cart(total = 2300).copy(shippingRateId = courier.id, discountCode = "hola10"))
+        val saga = repo.sagas.values.single()
+        assertEquals(SagaTotals(200, "HOLA10", 500, "Servientrega"), saga.totals)
+        assertEquals(2300, saga.totals.totalOf(saga.lines))
+        assertEquals(listOf("redeem:HOLA10"), promotions.calls)
+    }
+
+    @Test fun `a code that does not apply or a missing shipping choice stops the checkout, also without a cart`() = runTest {
+        assertFailsWith<ConflictException> { service.start(cmd().copy(discountCode = "NADA")) }
+        shipping.quote = ShippingQuote(true, listOf(courier))
+        assertFailsWith<InvalidInputException> { service.start(cmd()) }
+        assertFailsWith<ConflictException> { service.start(cmd().copy(shippingRateId = UUID.randomUUID())) }
+        shipping.quote = ShippingQuote(true, emptyList())
+        assertFailsWith<ConflictException> { service.startFromCart(cart()) }
+        assertEquals(0, repo.sagas.size)
+        assertEquals(emptyList(), promotions.calls)
+    }
+
+    @Test fun `a quote explains why a code does not apply instead of failing`() = runTest {
+        shipping.quote = ShippingQuote(true, listOf(courier))
+        promotions.result = DiscountResult.Rejected(DiscountIssue.EXPIRED)
+        val quote = service.quote(QuoteCommand(ORG, UUID.randomUUID(), null, null, "EC", "Quito", null, "VIEJO"))
+        assertEquals(listOf(DiscountIssue.EXPIRED, null, true, 2000L), listOf(quote.discountIssue, quote.shipping, quote.shippingRequired, quote.totalCents))
+        promotions.result = DiscountResult.Applied("GRATIS", 0, true)
+        val free = service.quote(QuoteCommand(ORG, UUID.randomUUID(), null, null, "EC", "Quito", courier.id, "GRATIS"))
+        assertEquals(0L to 2000L, free.shipping!!.priceCents to free.totalCents)
+    }
+
+    @Test fun `only a free purchase may come without a card`() = runTest {
+        assertFailsWith<InvalidInputException> { service.start(cmd().copy(paymentToken = "")) }
+        promotions.result = DiscountResult.Applied("TODO", 1000, false)
+        assertEquals("COMPLETED", service.start(cmd().copy(paymentToken = "", discountCode = "TODO")).status)
     }
 }

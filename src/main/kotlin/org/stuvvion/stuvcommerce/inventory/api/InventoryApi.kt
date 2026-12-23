@@ -16,4 +16,6 @@ interface InventoryApi {
     suspend fun commit(organizationId: UUID, ref: UUID)
     /** Unidades libres (existencias menos reservas) por SKU. Un SKU sin existencias registradas vale 0. */
     suspend fun available(organizationId: UUID, skus: Collection<String>): Map<String, Long>
+    /** Devuelve unidades vendidas a las existencias (reembolso con devolución). NO es idempotente: se llama en la transacción que cambia el pedido. */
+    suspend fun restock(organizationId: UUID, lines: List<StockLine>)
 }

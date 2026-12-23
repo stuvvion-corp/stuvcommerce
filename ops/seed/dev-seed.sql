@@ -9,9 +9,15 @@ VALUES (gen_random_uuid(), :'org_id'::uuid, 'dev (public key example)',
         encode(sha256('sck_dev_only_do_not_use_in_production'::bytea), 'hex'), now())
 ON CONFLICT (key_hash) DO NOTHING;
 
-INSERT INTO catalog_product (id, org_id, sku, name, price_cents, currency, active, created_at) VALUES
-  (gen_random_uuid(), :'org_id'::uuid, 'TSHIRT-M', 'Camiseta M', 2500, 'USD', true, now()),
-  (gen_random_uuid(), :'org_id'::uuid, 'MUG-01',   'Taza',       1200, 'USD', true, now())
+INSERT INTO catalog_product (id, org_id, slug, name, status, currency, search_text, created_at, updated_at) VALUES
+  (gen_random_uuid(), :'org_id'::uuid, 'camiseta-m', 'Camiseta M', 'ACTIVE', 'USD', 'camiseta m tshirt-m', now(), now()),
+  (gen_random_uuid(), :'org_id'::uuid, 'taza',       'Taza',       'ACTIVE', 'USD', 'taza mug-01', now(), now())
+ON CONFLICT (org_id, slug) DO NOTHING;
+
+INSERT INTO catalog_variant (id, org_id, product_id, sku, price_cents, position)
+SELECT gen_random_uuid(), p.org_id, p.id, v.sku, v.price_cents, 0
+FROM (VALUES ('camiseta-m', 'TSHIRT-M', 2500), ('taza', 'MUG-01', 1200)) AS v (slug, sku, price_cents)
+JOIN catalog_product p ON p.org_id = :'org_id'::uuid AND p.slug = v.slug
 ON CONFLICT (org_id, sku) DO NOTHING;
 
 INSERT INTO inventory_stock (org_id, sku, on_hand, reserved) VALUES

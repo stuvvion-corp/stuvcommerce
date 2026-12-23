@@ -11,7 +11,13 @@ enum class SagaStatus { RUNNING, COMPENSATING, COMPLETED, COMPENSATED, MANUAL_IN
 /** Orden = orden de ejecución. La compensación recorre la lista al revés. */
 enum class SagaStep { RESERVE_STOCK, CREATE_ORDER, CHARGE_PAYMENT, CREATE_SHIPMENT, FINALIZE }
 
-data class SagaLine(val sku: String, val quantity: Int)
+/** Nombre y precio quedan congelados al iniciar la compra: lo que se cobra es lo que el comprador vio. */
+data class SagaLine(val sku: String, val quantity: Int, val name: String, val unitCents: Long)
+
+data class SagaTotals(val discountCents: Long, val discountCode: String?, val shippingCents: Long, val shippingMethod: String?) {
+    fun totalOf(lines: List<SagaLine>): Long = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) } - discountCents + shippingCents
+    companion object { val NONE = SagaTotals(0, null, 0, null) }
+}
 data class SagaAddress(val recipient: String, val line1: String, val city: String, val postalCode: String, val country: String)
 
 data class SagaState(
@@ -35,6 +41,7 @@ data class SagaState(
     val updatedAt: Instant,
     /** Comprador con sesión iniciada; null si compró como invitado. */
     val customerId: UUID? = null,
+    val totals: SagaTotals = SagaTotals.NONE,
 )
 
 sealed interface StepResult {

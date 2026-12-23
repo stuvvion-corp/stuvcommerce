@@ -42,7 +42,8 @@ class StuvcommerceApplicationTests {
         val json = client.get().uri("/v3/api-docs").exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
         File("build/openapi").mkdirs(); File("build/openapi/stuvcommerce.json").writeText(json)
         for (path in listOf("/api/v1/admin/stores", "/api/v1/admin/stores/{id}", "/store/v1/store", "/api/v1/admin/products", "/store/v1/checkouts",
-            "/store/v1/carts/{cartId}/checkout", "/store/v1/customers", "/api/v1/admin/customers", "/api/v1/admin/payments/nuvei", "/api/v1/admin/observability/overview", "/webhooks/nuvei/{organizationId}")) {
+            "/store/v1/carts/{cartId}/checkout", "/store/v1/customers", "/api/v1/admin/customers", "/api/v1/admin/payments/nuvei", "/api/v1/admin/observability/overview", "/webhooks/nuvei/{organizationId}", "/store/v1/products/{slug}", "/store/v1/categories", "/store/v1/carts/{cartId}/quote",
+            "/api/v1/admin/categories", "/api/v1/admin/shipping-rates", "/api/v1/admin/discounts", "/api/v1/admin/orders/{id}/shipment", "/api/v1/admin/orders/{id}/refund")) {
             assertTrue(json.contains("\"$path\""), "OpenAPI is missing $path")
         }
     }
@@ -100,7 +101,12 @@ class StuvcommerceApplicationTests {
         client.get().uri("/store/v1/no-existe").header("X-Store-Key", key).exchange().expectStatus().isNotFound.expectBody().jsonPath("$.code").isEqualTo("not_found")
         client.get().uri("/store/v1/products").exchange().expectStatus().isUnauthorized.expectHeader().doesNotExist("X-Request-Id")
         member("MEMBER").get().uri("/api/v1/admin/stores").exchange().expectStatus().isOk
-        runBlocking { context.getBean(RequestLogBuffer::class.java).flush() }
+        // El registro se anota al cerrar la petición, que puede ser un instante después de que el cliente reciba la respuesta.
+        fun recorded() = DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c ->
+            c.createStatement().executeQuery("SELECT count(*) FROM observability_request WHERE org_id = '$org'").let { it.next(); it.getInt(1) }
+        }
+        val deadline = System.nanoTime() + 5_000_000_000
+        do { runBlocking { context.getBean(RequestLogBuffer::class.java).flush() } } while (recorded() < 3 && System.nanoTime() < deadline)
 
         member("OWNER").get().uri("/api/v1/admin/observability/requests?period=24h&limit=2").exchange().expectStatus().isOk.expectBody()
             .jsonPath("$.items.length()").isEqualTo(2).jsonPath("$.items[0].route").isEqualTo("/api/v1/admin/stores").jsonPath("$.nextBefore").isNotEmpty
@@ -115,12 +121,55 @@ class StuvcommerceApplicationTests {
         member("OWNER").get().uri("/api/v1/admin/observability/overview?period=1y").exchange().expectStatus().isBadRequest
     }
 
+    /** Catálogo, envío y descuento por HTTP: lo que escribe el panel es lo que cotiza la tienda. */
+    @Test
+    fun `the merchant sets up the shop and a shopper gets a quote`() {
+        val org = UUID.randomUUID(); val product = UUID.randomUUID()
+        val key = runBlocking { context.getBean(StoreKeyService::class.java).create(org, "web").rawKey }
+        val client = WebTestClient.bindToApplicationContext(context).apply(SecurityMockServerConfigurers.springSecurity()).build()
+        fun admin(role: String = "OWNER") = client.mutateWith(mockJwt().jwt { it.claim("org_id", org.toString()).claim("role", role) }).mutate().defaultHeader("Content-Type", "application/json").build()
+        val shop = client.mutate().defaultHeader("X-Store-Key", key).defaultHeader("Content-Type", "application/json").build()
+
+        val rate = """{"name":"Servientrega","currency":"USD","priceCents":350,"countries":["EC"],"cities":["Quito"]}"""
+        admin("MEMBER").post().uri("/api/v1/admin/shipping-rates").bodyValue(rate).exchange().expectStatus().isForbidden
+        admin().post().uri("/api/v1/admin/shipping-rates").bodyValue(rate).exchange().expectStatus().isCreated.expectBody().jsonPath("$.cities[0]").isEqualTo("quito")
+        admin().post().uri("/api/v1/admin/discounts").bodyValue("""{"code":"navidad","kind":"PERCENT","percent":10}""").exchange().expectStatus().isCreated.expectBody().jsonPath("$.code").isEqualTo("NAVIDAD")
+        admin().post().uri("/api/v1/admin/discounts").bodyValue("""{"code":"x","kind":"REGALO"}""").exchange().expectStatus().isBadRequest
+        admin().post().uri("/api/v1/admin/categories").bodyValue("""{"name":"Cafés"}""").exchange().expectStatus().isCreated.expectBody().jsonPath("$.slug").isEqualTo("cafes")
+        // Management no responde en esta prueba: sin plan confirmado no se crean productos.
+        admin().post().uri("/api/v1/admin/products").bodyValue("""{"name":"Café","currency":"USD","variants":[{"sku":"CAFE","priceCents":1000}]}""").exchange().expectStatus().isEqualTo(402)
+        DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use {
+            it.createStatement().execute(
+                "INSERT INTO catalog_product (id, org_id, slug, name, status, currency, created_at, updated_at) VALUES ('$product', '$org', 'cafe', 'Café', 'ACTIVE', 'USD', now(), now());" +
+                    "INSERT INTO catalog_variant (id, org_id, product_id, sku, price_cents, position) VALUES (gen_random_uuid(), '$org', '$product', 'CAFE', 1000, 0);" +
+                    "INSERT INTO inventory_stock (org_id, sku, on_hand) VALUES ('$org', 'CAFE', 50)",
+            )
+        }
+        admin("MEMBER").get().uri("/api/v1/admin/products?status=ACTIVE").exchange().expectStatus().isOk.expectBody().jsonPath("$.items[0].variants[0].sku").isEqualTo("CAFE")
+        admin().patch().uri("/api/v1/admin/products/$product").bodyValue("""{"status":"ACTIVE"}""").exchange().expectStatus().isOk
+        shop.get().uri("/store/v1/products?ids=$product&ids=${UUID.randomUUID()}").exchange().expectStatus().isOk.expectBody()
+            .jsonPath("$.items.length()").isEqualTo(1).jsonPath("$.items[0].sku").isEqualTo("CAFE").jsonPath("$.items[0].available").isEqualTo(true)
+        shop.get().uri("/store/v1/products?sort=PRICE_ASC&query=cafe").exchange().expectStatus().isOk.expectBody().jsonPath("$.items[0].priceCents").isEqualTo(1000)
+        shop.get().uri("/store/v1/products/cafe").exchange().expectStatus().isOk.expectBody().jsonPath("$.variants[0].available").isEqualTo(10)   // no se publican las 50
+        shop.get().uri("/store/v1/categories").exchange().expectStatus().isOk.expectBody().jsonPath("$[0].slug").isEqualTo("cafes")
+
+        val opened = shop.post().uri("/store/v1/carts").bodyValue("""{"currency":"USD"}""").exchange().expectStatus().isCreated.expectBody(String::class.java).returnResult().responseBody!!
+        val cart = Regex("\"id\":\"([0-9a-f-]+)\"").find(opened)!!.groupValues[1]
+        shop.put().uri("/store/v1/carts/$cart/items/CAFE").bodyValue("""{"quantity":2}""").exchange().expectStatus().isOk.expectBody().jsonPath("$.lines[0].slug").isEqualTo("cafe")
+        shop.post().uri("/store/v1/carts/$cart/quote").exchange().expectStatus().isOk.expectBody().jsonPath("$.shippingRequired").isEqualTo(true).jsonPath("$.totalCents").isEqualTo(2000)
+        val quoted = shop.post().uri("/store/v1/carts/$cart/quote").bodyValue("""{"country":"EC","city":"QUITO","discountCode":"navidad"}""").exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
+        val option = Regex("\"shippingOptions\":\\[\\{\"id\":\"([0-9a-f-]+)\"").find(quoted)!!.groupValues[1]
+        shop.post().uri("/store/v1/carts/$cart/checkout").header("Idempotency-Key", "compra-http-1")
+            .bodyValue("""{"customerEmail":"ana@example.com","address":{"recipient":"Ana","line1":"Calle 1","city":"Quito","postalCode":"170150","country":"EC"},"paymentToken":"tok_ok","expectedTotalCents":2150,"shippingRateId":"$option","discountCode":"navidad"}""")
+            .exchange().expectStatus().isEqualTo(402)                                                                       // de nuevo, sin plan confirmado
+    }
+
     /** El rol de la aplicación solo puede borrar donde hace falta. */
     @Test
     fun `the application role can delete only where it has to`() {
         DriverManager.getConnection(pg.jdbcUrl, pg.user, pg.password).use { c ->
             val rs = c.createStatement().executeQuery("SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND has_table_privilege('stuvcommerce_app', oid, 'DELETE') ORDER BY 1")
-            assertEquals(listOf("cart_item", "customers_address", "observability_request"), buildList { while (rs.next()) add(rs.getString(1)) })
+            assertEquals(listOf("cart_item", "catalog_category", "catalog_product_category", "catalog_variant", "customers_address", "observability_request", "promotions_redemption"), buildList { while (rs.next()) add(rs.getString(1)) })
         }
     }
 
