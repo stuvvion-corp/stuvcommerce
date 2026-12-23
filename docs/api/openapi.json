@@ -542,6 +542,54 @@
         }
       }
     },
+    "/api/v1/admin/invoicing": {
+      "get": {
+        "tags": [
+          "admin-invoicing-controller"
+        ],
+        "operationId": "get_3",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-invoicing-controller"
+        ],
+        "operationId": "save_2",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoicingSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/discounts/{id}": {
       "put": {
         "tags": [
@@ -1390,6 +1438,37 @@
         }
       }
     },
+    "/api/v1/admin/invoicing/orders/{orderId}/retry": {
+      "post": {
+        "tags": [
+          "admin-invoicing-controller"
+        ],
+        "operationId": "retry",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderInvoiceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/discounts": {
       "get": {
         "tags": [
@@ -1596,7 +1675,7 @@
         "tags": [
           "admin-store-controller"
         ],
-        "operationId": "get_3",
+        "operationId": "get_4",
         "parameters": [
           {
             "name": "id",
@@ -1666,7 +1745,7 @@
         "tags": [
           "admin-customer-controller"
         ],
-        "operationId": "get_4",
+        "operationId": "get_5",
         "parameters": [
           {
             "name": "id",
@@ -1864,7 +1943,7 @@
         "tags": [
           "storefront-catalog-controller"
         ],
-        "operationId": "get_5",
+        "operationId": "get_6",
         "parameters": [
           {
             "name": "slug",
@@ -1894,7 +1973,7 @@
         "tags": [
           "storefront-payment-controller"
         ],
-        "operationId": "get_6",
+        "operationId": "get_7",
         "responses": {
           "200": {
             "description": "OK",
@@ -1963,7 +2042,7 @@
         "tags": [
           "storefront-checkout-controller"
         ],
-        "operationId": "get_7",
+        "operationId": "get_8",
         "parameters": [
           {
             "name": "id",
@@ -2017,7 +2096,7 @@
         "tags": [
           "storefront-cart-controller"
         ],
-        "operationId": "get_8",
+        "operationId": "get_9",
         "parameters": [
           {
             "name": "X-Customer-Token",
@@ -2161,7 +2240,7 @@
         "tags": [
           "admin-orders-controller"
         ],
-        "operationId": "get_9",
+        "operationId": "get_10",
         "parameters": [
           {
             "name": "id",
@@ -2267,6 +2346,60 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ObservabilityOverviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/invoicing/orders/{orderId}": {
+      "get": {
+        "tags": [
+          "admin-invoicing-controller"
+        ],
+        "operationId": "order",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderInvoiceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/invoicing/emission-points": {
+      "get": {
+        "tags": [
+          "admin-invoicing-controller"
+        ],
+        "operationId": "emissionPoints",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EmissionPointOption"
+                  }
                 }
               }
             }
@@ -3326,6 +3459,47 @@
           }
         }
       },
+      "InvoicingSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "emissionPointId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "vatPercent": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "InvoicingSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "emissionPointId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "vatPercent": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "DiscountRequest": {
         "type": "object",
         "properties": {
@@ -3669,6 +3843,42 @@
           "recipient"
         ]
       },
+      "BillingRequest": {
+        "type": "object",
+        "properties": {
+          "idType": {
+            "type": "string",
+            "enum": [
+              "RUC",
+              "CEDULA",
+              "PASSPORT",
+              "FOREIGN_ID"
+            ]
+          },
+          "idNumber": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 0
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 0
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "idNumber",
+          "name"
+        ]
+      },
       "CheckoutLineRequest": {
         "type": "object",
         "properties": {
@@ -3732,6 +3942,16 @@
             ],
             "maxLength": 40,
             "minLength": 0
+          },
+          "billing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BillingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3883,6 +4103,12 @@
           "totalCents": {
             "type": "integer",
             "format": "int64"
+          },
+          "invoiceOffered": {
+            "type": "boolean"
+          },
+          "billingRequired": {
+            "type": "boolean"
           }
         }
       },
@@ -3969,6 +4195,16 @@
             ],
             "maxLength": 40,
             "minLength": 0
+          },
+          "billing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BillingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4149,6 +4385,29 @@
         "type": "object",
         "properties": {
           "restock": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrderInvoiceResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "accessKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creditNoteNeeded": {
             "type": "boolean"
           }
         }
@@ -4859,6 +5118,18 @@
           "p95Ms": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "EmissionPointOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
           }
         }
       },

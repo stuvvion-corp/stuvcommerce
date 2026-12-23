@@ -3,6 +3,7 @@ package org.stuvvion.stuvcommerce.orders.application.service
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+import org.stuvvion.stuvcommerce.invoicing.api.InvoicingApi
 import org.stuvvion.stuvcommerce.notifications.api.NotificationsApi
 import org.stuvvion.stuvcommerce.notifications.api.OrderEvent
 import org.stuvvion.stuvcommerce.orders.api.OrderCharges
@@ -17,7 +18,7 @@ import org.stuvvion.stuvcommerce.orders.domain.model.OrderStatus
 import org.stuvvion.stuvcommerce.shared.application.port.output.TransactionRunner
 import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
 
-class OrderService(private val repo: OrderRepository, private val notifications: NotificationsApi, private val tx: TransactionRunner, private val clock: Clock) : OrdersApi, QueryOrders {
+class OrderService(private val repo: OrderRepository, private val notifications: NotificationsApi, private val invoicing: InvoicingApi, private val tx: TransactionRunner, private val clock: Clock) : OrdersApi, QueryOrders {
 
     override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges): OrderSummary {
         val now = clock.instant()
@@ -33,8 +34,11 @@ class OrderService(private val repo: OrderRepository, private val notifications:
 
     override suspend fun confirm(organizationId: UUID, ref: UUID) {
         tx.inTransaction {   // idempotente: si ya está CONFIRMED no hace nada
-            if (repo.transition(organizationId, ref, "PENDING", "CONFIRMED", null, clock.instant()))
-                notifications.order(organizationId, OrderEvent.CONFIRMED, repo.findByRef(organizationId, ref)!!.toNotice())
+            if (repo.transition(organizationId, ref, "PENDING", "CONFIRMED", null, clock.instant())) {
+                val order = repo.findByRef(organizationId, ref)!!
+                notifications.order(organizationId, OrderEvent.CONFIRMED, order.toNotice())
+                invoicing.orderPaid(organizationId, order.toInvoice())
+            }
         }
     }
 

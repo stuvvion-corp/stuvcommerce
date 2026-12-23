@@ -18,6 +18,8 @@ data class ShippingOptionResponse(val id: UUID, val name: String, val priceCents
 data class QuoteResponse(
     val currency: String, val subtotalCents: Long, val discountCents: Long, val discountCode: String?, val discountIssue: String?, val shippingRequired: Boolean,
     val shippingOptions: List<ShippingOptionResponse>, val shipping: ShippingOptionResponse?, val totalCents: Long,
+    /** La tienda emite factura; `billingRequired`: hay que enviar `billing` al pagar. */
+    val invoiceOffered: Boolean, val billingRequired: Boolean,
 )
 private fun ShippingOption.toResponse() = ShippingOptionResponse(id, name, priceCents, minDays, maxDays)
-fun CheckoutQuote.toResponse() = QuoteResponse(currency, subtotalCents, discountCents, discountCode, discountIssue?.name, shippingRequired, shippingOptions.map { it.toResponse() }, shipping?.toResponse(), totalCents)
+fun CheckoutQuote.toResponse() = QuoteResponse(currency, subtotalCents, discountCents, discountCode, discountIssue?.name, shippingRequired, shippingOptions.map { it.toResponse() }, shipping?.toResponse(), totalCents, invoiceOffered, billingRequired)
