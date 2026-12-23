@@ -11,4 +11,7 @@ Contrato exigido a cualquier adaptador real (Stripe, Nuvei, PayPal…):
 Selección: `PAYMENTS_GATEWAY` (`sandbox`, que no cobra, o `nuvei`, con la cuenta de cada comercio: ver ADR-009). `nuvei` exige `PAYMENTS_CREDENTIALS_KEY`. Después vendrá Stripe.
 
 ## Otros puertos previstos (sin implementación)
-`ShippingProvider` (tarifas, etiquetas, tracking) · `TaxProvider` (cálculo y snapshots, país-agnóstico) · `NotificationSender` (correo del comprador) · `ErpConnector`/`CrmConnector` · `SearchProvider` · `ObjectStorage`. Cada uno con su adaptador aislado; el dominio no conoce proveedores.
+`ShippingProvider` (tarifas, etiquetas, tracking) · `TaxProvider` (cálculo y snapshots, país-agnóstico) · `ErpConnector`/`CrmConnector` · `SearchProvider` · `ObjectStorage`. Cada uno con su adaptador aislado; el dominio no conoce proveedores.
+
+## Correo (Resend)
+`MailSender` está implementado con Resend (`POST /emails`, con `Idempotency-Key` por correo). Se envía desde `MAIL_FROM` con el nombre de la tienda, y las respuestas del comprador llegan al correo de contacto del comercio. Decisiones y reintentos: [ADR-011](../decisions/ADR-011-correos-de-pedido.md).

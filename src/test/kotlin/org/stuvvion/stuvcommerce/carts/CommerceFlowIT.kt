@@ -87,6 +87,13 @@ import org.stuvvion.stuvcommerce.saga.domain.model.RetryPolicy
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaAddress
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.R2dbcTransactionRunner
 import org.stuvvion.stuvcommerce.shared.domain.ConflictException
+import org.stuvvion.stuvcommerce.notifications.adapter.output.persistence.R2dbcMailRepository
+import org.stuvvion.stuvcommerce.notifications.application.port.output.Delivery
+import org.stuvvion.stuvcommerce.notifications.application.port.output.MailSender
+import org.stuvvion.stuvcommerce.notifications.application.service.NotificationService
+import org.stuvvion.stuvcommerce.notifications.domain.model.Mail
+import org.stuvvion.stuvcommerce.notifications.domain.model.MailKind
+import org.stuvvion.stuvcommerce.notifications.domain.model.MailSettings
 import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
 import org.stuvvion.stuvcommerce.shared.domain.TimeBucket
 import org.stuvvion.stuvcommerce.shared.domain.UnauthenticatedException
@@ -103,7 +110,7 @@ class CommerceFlowIT {
     private val clock = MutableClock()
     private val tx = R2dbcTransactionRunner(TransactionalOperator.create(R2dbcTransactionManager(dbh.connectionFactory)))
     private val gate = object : EntitlementsGate { override suspend fun forOrganization(organizationId: UUID) = OrgEntitlements(true, null, null) }
-    private val stores = object : StoreDirectory { override suspend fun find(organizationId: UUID, storeId: UUID) = null }
+    private val stores = object : StoreDirectory { override suspend fun find(organizationId: UUID, storeId: UUID) = null; override suspend fun primary(organizationId: UUID) = null }
 
     /** Simulada, contando cobros, y con avisos cuyo cuerpo es el id de la transacción. */
     private class CountingGateway(private val inner: SandboxPaymentGateway = SandboxPaymentGateway()) : PaymentGateway by inner, WebhookVerifier {
@@ -123,7 +130,15 @@ class CommerceFlowIT {
     private val catalog = CatalogService(R2dbcProductRepository(db), R2dbcCategoryRepository(db), inventory, gate, tx, clock)
     private val shipping = ShippingService(R2dbcShipmentRepository(db), R2dbcShippingRateRepository(db), clock)
     private val discounts = DiscountService(R2dbcDiscountRepository(db), tx, clock)
-    private val orders = OrderService(R2dbcOrderRepository(db), tx, clock)
+    private class RecordingMail : MailSender {
+        override val configured = true
+        val sent = mutableListOf<Mail>()
+        var result = Delivery.SENT
+        override suspend fun send(mail: Mail): Delivery { if (result == Delivery.SENT) sent += mail; return result }
+    }
+    private val mail = RecordingMail()
+    private val notifications = NotificationService(R2dbcMailRepository(db), mail, stores, clock)
+    private val orders = OrderService(R2dbcOrderRepository(db), notifications, tx, clock)
     private val customers = CustomerService(R2dbcCustomerRepository(db), BcryptPasswordHasher(), tx, clock)
     private val carts = CartService(R2dbcCartRepository(db), catalog, inventory, customers, stores, tx, clock)
     private val paymentRepo = R2dbcPaymentRepository(db)
@@ -135,7 +150,7 @@ class CommerceFlowIT {
         RecordingOutbox(), tx, clock, RetryPolicy(2, Duration.ofSeconds(2), Duration.ofSeconds(30)), Duration.ofSeconds(60),
     )
     private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, catalog, discounts, CheckoutPricer(shipping, discounts), tx, clock)
-    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, tx, clock)
+    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, tx, clock)
     private val resolution = PaymentResolutionService(payments, paymentRepo, gateway, gateway, checkout, clock)
 
     private val org = UUID.randomUUID()
@@ -166,6 +181,35 @@ class CommerceFlowIT {
         assertEquals("ana@example.com" to false, c.email to c.hasAccount)
         assertEquals(1, orders.list(org, 10, null, "Ana@example.com").size)
         assertEquals(0, orders.list(org, 10, null, "otra@example.com").size)
+    }
+
+    @Test fun `each order event is mailed once and the message is erased after sending`() = runBlocking<Unit> {
+        product()
+        notifications.save(org, MailSettings(contactEmail = " Tienda@Example.com ", senderName = "Café Andino"))
+        val order = checkout.startFromCart(buy(cartWith())).orderId!!
+        suspend fun deliver(): List<Mail> { mail.sent.clear(); clock.advance(Duration.ofSeconds(1)); notifications.deliverDue(1000); return mail.sent.filter { it.organizationId == org } }
+        val first = deliver().associateBy { it.kind }
+        assertEquals(setOf(MailKind.CONFIRMED, MailKind.NEW_ORDER), first.keys)
+        assertEquals("ana@example.com" to "tienda@example.com", first.getValue(MailKind.CONFIRMED).let { it.to to it.replyTo })
+        assertEquals("tienda@example.com" to "ana@example.com", first.getValue(MailKind.NEW_ORDER).let { it.to to it.replyTo })
+        assertTrue(first.values.all { it.senderName == "Café Andino" && "2 × Café CAFE" in it.content.text })
+        orders.confirm(org, orders.get(org, order).ref)                              // repetir el paso no repite los correos
+        assertEquals(emptyList(), deliver())
+
+        fulfillment.updateShipment(org, order, ShipmentUpdate(false, "Servientrega", "G-1", "https://example.com/g?a=1&b=2"))
+        fulfillment.updateShipment(org, order, ShipmentUpdate(false, "Servientrega", "G-2", null))
+        assertEquals(listOf(MailKind.SHIPPED), deliver().map { it.kind })
+        fulfillment.refund(org, order, false)
+        mail.result = Delivery.RETRY
+        assertEquals(emptyList(), deliver())
+        mail.result = Delivery.SENT
+        assertEquals(emptyList(), deliver())                                          // espera un minuto antes de insistir
+        clock.advance(Duration.ofMinutes(1))
+        assertEquals(listOf(MailKind.REFUNDED), deliver().map { it.kind })
+        val left = java.sql.DriverManager.getConnection(dbh.jdbcUrl, dbh.user, dbh.password).use { c ->
+            c.createStatement().executeQuery("SELECT count(*) FROM notifications_mail WHERE org_id = '$org' AND (status <> 'SENT' OR recipient IS NOT NULL OR html IS NOT NULL)").let { it.next(); it.getInt(1) }
+        }
+        assertEquals(0, left)
     }
 
     @Test fun `two tabs paying the same cart at once charge it once`() = runBlocking<Unit> {

@@ -43,7 +43,7 @@ class StuvcommerceApplicationTests {
         File("build/openapi").mkdirs(); File("build/openapi/stuvcommerce.json").writeText(json)
         for (path in listOf("/api/v1/admin/stores", "/api/v1/admin/stores/{id}", "/store/v1/store", "/api/v1/admin/products", "/store/v1/checkouts",
             "/store/v1/carts/{cartId}/checkout", "/store/v1/customers", "/api/v1/admin/customers", "/api/v1/admin/payments/nuvei", "/api/v1/admin/observability/overview", "/webhooks/nuvei/{organizationId}", "/store/v1/products/{slug}", "/store/v1/categories", "/store/v1/carts/{cartId}/quote",
-            "/api/v1/admin/categories", "/api/v1/admin/shipping-rates", "/api/v1/admin/discounts", "/api/v1/admin/orders/{id}/shipment", "/api/v1/admin/orders/{id}/refund")) {
+            "/api/v1/admin/categories", "/api/v1/admin/shipping-rates", "/api/v1/admin/discounts", "/api/v1/admin/orders/{id}/shipment", "/api/v1/admin/orders/{id}/refund", "/api/v1/admin/mail-settings")) {
             assertTrue(json.contains("\"$path\""), "OpenAPI is missing $path")
         }
     }

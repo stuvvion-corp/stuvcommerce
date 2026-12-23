@@ -4,6 +4,8 @@ import java.time.Clock
 import java.util.UUID
 import org.stuvvion.stuvcommerce.inventory.api.InventoryApi
 import org.stuvvion.stuvcommerce.inventory.api.StockLine
+import org.stuvvion.stuvcommerce.notifications.api.NotificationsApi
+import org.stuvvion.stuvcommerce.notifications.api.OrderEvent
 import org.stuvvion.stuvcommerce.orders.application.port.input.ManageOrders
 import org.stuvvion.stuvcommerce.orders.application.port.output.OrderRepository
 import org.stuvvion.stuvcommerce.orders.domain.model.Order
@@ -18,12 +20,16 @@ import org.stuvvion.stuvcommerce.shipping.api.ShippingApi
 /** Lo que hace el comercio con un pedido ya pagado. */
 class FulfillmentService(
     private val repo: OrderRepository, private val shipping: ShippingApi, private val payments: PaymentsApi, private val inventory: InventoryApi,
-    private val tx: TransactionRunner, private val clock: Clock,
+    private val notifications: NotificationsApi, private val tx: TransactionRunner, private val clock: Clock,
 ) : ManageOrders {
 
     override suspend fun updateShipment(organizationId: UUID, orderId: UUID, update: ShipmentUpdate): Order {
         val order = confirmed(organizationId, orderId)
-        shipping.update(organizationId, order.ref, update)
+        tx.inTransaction {
+            shipping.update(organizationId, order.ref, update)
+            val shipment = shipping.forOrders(organizationId, listOf(orderId))[orderId]
+            notifications.order(organizationId, if (update.delivered) OrderEvent.DELIVERED else OrderEvent.SHIPPED, order.toNotice(shipment))
+        }
         return order
     }
 
@@ -37,6 +43,7 @@ class FulfillmentService(
         tx.inTransaction {
             if (repo.transition(organizationId, order.ref, OrderStatus.CONFIRMED.name, OrderStatus.REFUNDED.name, null, clock.instant())) {
                 shipping.cancel(organizationId, order.ref)
+                notifications.order(organizationId, OrderEvent.REFUNDED, order.toNotice())
                 if (restock) inventory.restock(organizationId, order.lines.map { StockLine(it.sku, it.quantity) })
             }
         }

@@ -494,6 +494,54 @@
         }
       }
     },
+    "/api/v1/admin/mail-settings": {
+      "get": {
+        "tags": [
+          "admin-mail-settings-controller"
+        ],
+        "operationId": "get_2",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-mail-settings-controller"
+        ],
+        "operationId": "save_1",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/discounts/{id}": {
       "put": {
         "tags": [
@@ -1548,7 +1596,7 @@
         "tags": [
           "admin-store-controller"
         ],
-        "operationId": "get_2",
+        "operationId": "get_3",
         "parameters": [
           {
             "name": "id",
@@ -1618,7 +1666,7 @@
         "tags": [
           "admin-customer-controller"
         ],
-        "operationId": "get_3",
+        "operationId": "get_4",
         "parameters": [
           {
             "name": "id",
@@ -1816,7 +1864,7 @@
         "tags": [
           "storefront-catalog-controller"
         ],
-        "operationId": "get_4",
+        "operationId": "get_5",
         "parameters": [
           {
             "name": "slug",
@@ -1846,7 +1894,7 @@
         "tags": [
           "storefront-payment-controller"
         ],
-        "operationId": "get_5",
+        "operationId": "get_6",
         "responses": {
           "200": {
             "description": "OK",
@@ -1915,7 +1963,7 @@
         "tags": [
           "storefront-checkout-controller"
         ],
-        "operationId": "get_6",
+        "operationId": "get_7",
         "parameters": [
           {
             "name": "id",
@@ -1969,7 +2017,7 @@
         "tags": [
           "storefront-cart-controller"
         ],
-        "operationId": "get_7",
+        "operationId": "get_8",
         "parameters": [
           {
             "name": "X-Customer-Token",
@@ -2113,7 +2161,7 @@
         "tags": [
           "admin-orders-controller"
         ],
-        "operationId": "get_8",
+        "operationId": "get_9",
         "parameters": [
           {
             "name": "id",
@@ -3226,6 +3274,55 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "MailSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "contactEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "senderName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customerEmails": {
+            "type": "boolean"
+          },
+          "merchantEmails": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MailSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "contactEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "senderName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customerEmails": {
+            "type": "boolean"
+          },
+          "merchantEmails": {
+            "type": "boolean"
           }
         }
       },

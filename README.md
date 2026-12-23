@@ -5,11 +5,11 @@ Motor de comercio **API-first, headless y multi-tenant** de STUVVION (ZXHUB S.A.
 **No tiene login, registro, planes ni cobro de suscripción:** eso es de STUVVION Management (identidad por JWT/JWKS, entitlements y uso por API). **No es un CMS:** StuvGraph presenta; Commerce vende.
 
 ## Estado (2026-12-23)
-Catálogo con variantes, categorías y buscador; existencias; carrito; compradores con cuenta o invitados; tarifas de envío; códigos de descuento; cobro con Nuvei por comercio; guía de envío y reembolso. Todo probado contra PostgreSQL real. **Faltan:** impuestos por producto (hoy un IVA único por comercio), precios por tienda, correos al comprador, carritos abandonados, transportistas conectados, facturación electrónica y B2B. Detalle y plan: [auditoría](docs/architecture/STUVCOMMERCE_ARCHITECTURE_AUDIT.md) · [roadmap](docs/roadmap/ROADMAP.md).
+Catálogo con variantes, categorías y buscador; existencias; carrito; compradores con cuenta o invitados; tarifas de envío; códigos de descuento; cobro con Nuvei por comercio; guía de envío y reembolso; correos de pedido al comprador y al comercio; plantilla de tienda en [`templates/nextjs`](templates/README.md). Todo probado contra PostgreSQL real. **Faltan:** impuestos por producto (hoy un IVA único por comercio), precios por tienda, carritos abandonados, transportistas conectados, facturación electrónica y B2B. Detalle y plan: [auditoría](docs/architecture/STUVCOMMERCE_ARCHITECTURE_AUDIT.md) · [roadmap](docs/roadmap/ROADMAP.md).
 
 ## API
 - Tienda (`X-Store-Key`): `GET /store/v1/{products,categories}`, `/store/v1/carts`, `POST /store/v1/checkouts` (`Idempotency-Key` obligatoria), `GET /store/v1/checkouts/{id}`.
-- Panel (JWT de cliente de Management): `/api/v1/admin/{products,categories,stock,orders,shipping-rates,discounts,customers,payments,store-keys,checkouts}`; escritura solo `OWNER`.
+- Panel (JWT de cliente de Management): `/api/v1/admin/{products,categories,stock,orders,shipping-rates,discounts,customers,payments,store-keys,mail-settings,checkouts}`; escritura solo `OWNER`.
 - Operación: `/actuator/health`, `/actuator/prometheus` (basic). OpenAPI solo con `API_DOCS_ENABLED=true`.
 
 ## Ejecutar
@@ -30,7 +30,7 @@ psql "$DATABASE_URL" -v org_id=<uuid> -f ops/seed/dev-seed.sql   # datos de desa
 | [docs/api/](docs/api) | Contrato REST |
 | [docs/security/](docs/security) | Modelo de seguridad y registro de riesgos |
 | [docs/integrations/](docs/integrations) | Management, StuvGraph, pasarelas y proveedores |
-| [docs/decisions/](docs/decisions) | ADR-001…010 |
+| [docs/decisions/](docs/decisions) | ADR-001…011 |
 | [docs/operations/](docs/operations) | Despliegue, runbooks, traspaso desde el CMS |
 | [docs/testing/](docs/testing) | Estrategia y evidencia |
 | [docs/roadmap/](docs/roadmap) | Plan por fases con criterios de aceptación |
