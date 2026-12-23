@@ -76,9 +76,9 @@ class StoreService(
 
     override suspend fun list(organizationId: UUID): List<Store> = repo.list(organizationId)
 
-    override suspend fun find(organizationId: UUID, storeId: UUID): StoreRef? = repo.find(organizationId, storeId)?.let {
-        StoreRef(it.id, it.code, it.name, it.active, it.defaultCurrency.code, it.defaultLocale, it.timezone)
-    }
+    override suspend fun find(organizationId: UUID, storeId: UUID): StoreRef? = repo.find(organizationId, storeId)?.toRef()
+    override suspend fun primary(organizationId: UUID): StoreRef? = repo.list(organizationId).firstOrNull { it.active }?.toRef()
+    private fun Store.toRef() = StoreRef(id, code, name, active, defaultCurrency.code, defaultLocale, timezone)
 
     /** PostgreSQL guarda microsegundos: se trunca aquí para que lo devuelto sea exactamente lo persistido. */
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)

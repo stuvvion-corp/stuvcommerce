@@ -32,6 +32,10 @@ import org.stuvvion.stuvcommerce.entitlements.api.UsageReporter
 import org.stuvvion.stuvcommerce.entitlements.application.service.CachedEntitlementsGate
 import org.stuvvion.stuvcommerce.inventory.adapter.output.persistence.R2dbcStockRepository
 import org.stuvvion.stuvcommerce.inventory.application.service.InventoryService
+import org.stuvvion.stuvcommerce.notifications.adapter.input.scheduler.MailScheduler
+import org.stuvvion.stuvcommerce.notifications.adapter.output.mail.ResendMailSender
+import org.stuvvion.stuvcommerce.notifications.adapter.output.persistence.R2dbcMailRepository
+import org.stuvvion.stuvcommerce.notifications.application.service.NotificationService
 import org.stuvvion.stuvcommerce.observability.adapter.input.scheduler.RequestLogScheduler
 import org.stuvvion.stuvcommerce.observability.adapter.input.web.filter.RequestLogFilter
 import org.stuvvion.stuvcommerce.observability.adapter.output.persistence.R2dbcRequestLogRepository
@@ -110,11 +114,11 @@ class CommerceWiringConfig {
         CatalogService(R2dbcProductRepository(db), R2dbcCategoryRepository(db), inventory, gate, tx, clock)
     @Bean fun categoryService(db: DatabaseClient) = CategoryService(R2dbcCategoryRepository(db))
     @Bean fun inventoryService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = InventoryService(R2dbcStockRepository(db), tx, clock)
-    @Bean fun orderService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = OrderService(R2dbcOrderRepository(db), tx, clock)
+    @Bean fun orderService(db: DatabaseClient, notifications: NotificationService, tx: TransactionRunner, clock: Clock) = OrderService(R2dbcOrderRepository(db), notifications, tx, clock)
     @Bean fun shippingService(db: DatabaseClient, clock: Clock) = ShippingService(R2dbcShipmentRepository(db), R2dbcShippingRateRepository(db), clock)
     @Bean fun discountService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = DiscountService(R2dbcDiscountRepository(db), tx, clock)
-    @Bean fun fulfillmentService(db: DatabaseClient, shipping: ShippingService, payments: PaymentService, inventory: InventoryService, tx: TransactionRunner, clock: Clock) =
-        FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, tx, clock)
+    @Bean fun fulfillmentService(db: DatabaseClient, shipping: ShippingService, payments: PaymentService, inventory: InventoryService, notifications: NotificationService, tx: TransactionRunner, clock: Clock) =
+        FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, tx, clock)
     @Bean fun storeService(db: DatabaseClient, gate: EntitlementsGate, outbox: OutboxService, tx: TransactionRunner, clock: Clock) =
         StoreService(R2dbcStoreRepository(db), gate, outbox, tx, clock)
     @Bean fun storeKeyService(db: DatabaseClient, stores: StoreService, clock: Clock) = StoreKeyService(R2dbcStoreKeyRepository(db), stores, clock)
@@ -153,6 +157,13 @@ class CommerceWiringConfig {
     @Bean fun paymentService(backend: PaymentsBackend, db: DatabaseClient, clock: Clock) = PaymentService(backend.gateway, R2dbcPaymentRepository(db), clock)
     @Bean fun paymentResolutionService(backend: PaymentsBackend, payments: PaymentService, checkout: CheckoutService, db: DatabaseClient, clock: Clock) =
         PaymentResolutionService(payments, R2dbcPaymentRepository(db), backend.gateway, backend.webhooks, checkout, clock)
+
+    // ---- Correos de los pedidos: sin clave de Resend o sin remitente no se envía ni se guarda nada ----
+    @Bean fun notificationService(
+        db: DatabaseClient, builder: WebClient.Builder, stores: StoreService, clock: Clock,
+        @Value("\${stuvcommerce.mail.api-url}") apiUrl: String, @Value("\${stuvcommerce.mail.resend-api-key:}") apiKey: String, @Value("\${stuvcommerce.mail.from:}") from: String,
+    ) = NotificationService(R2dbcMailRepository(db), ResendMailSender(builder.clone().baseUrl(apiUrl).build(), apiKey, from), stores, clock)
+    @Bean fun mailScheduler(notifications: NotificationService, @Value("\${stuvcommerce.mail.batch-size:10}") batch: Int) = MailScheduler(notifications, batch)
 
     // ---- Outbox ----
     @Bean fun outboxService(db: DatabaseClient, usage: UsageReporter, tx: TransactionRunner, clock: Clock) =

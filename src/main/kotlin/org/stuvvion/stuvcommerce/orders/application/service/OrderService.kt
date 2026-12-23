@@ -3,6 +3,8 @@ package org.stuvvion.stuvcommerce.orders.application.service
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+import org.stuvvion.stuvcommerce.notifications.api.NotificationsApi
+import org.stuvvion.stuvcommerce.notifications.api.OrderEvent
 import org.stuvvion.stuvcommerce.orders.api.OrderCharges
 import org.stuvvion.stuvcommerce.orders.api.OrderSummary
 import org.stuvvion.stuvcommerce.orders.api.OrdersApi
@@ -15,7 +17,7 @@ import org.stuvvion.stuvcommerce.orders.domain.model.OrderStatus
 import org.stuvvion.stuvcommerce.shared.application.port.output.TransactionRunner
 import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
 
-class OrderService(private val repo: OrderRepository, private val tx: TransactionRunner, private val clock: Clock) : OrdersApi, QueryOrders {
+class OrderService(private val repo: OrderRepository, private val notifications: NotificationsApi, private val tx: TransactionRunner, private val clock: Clock) : OrdersApi, QueryOrders {
 
     override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges): OrderSummary {
         val now = clock.instant()
@@ -30,7 +32,10 @@ class OrderService(private val repo: OrderRepository, private val tx: Transactio
     override suspend fun summary(organizationId: UUID, ref: UUID): OrderSummary? = repo.findByRef(organizationId, ref)?.toSummary()
 
     override suspend fun confirm(organizationId: UUID, ref: UUID) {
-        repo.transition(organizationId, ref, "PENDING", "CONFIRMED", null, clock.instant()) // idempotente: si ya está CONFIRMED no hace nada
+        tx.inTransaction {   // idempotente: si ya está CONFIRMED no hace nada
+            if (repo.transition(organizationId, ref, "PENDING", "CONFIRMED", null, clock.instant()))
+                notifications.order(organizationId, OrderEvent.CONFIRMED, repo.findByRef(organizationId, ref)!!.toNotice())
+        }
     }
 
     override suspend fun cancel(organizationId: UUID, ref: UUID, reason: String) {

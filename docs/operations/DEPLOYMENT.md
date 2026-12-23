@@ -4,7 +4,7 @@
 JDK 25 (parametrizable `JAVA_VERSION`), PostgreSQL 17 con TLS (dos roles: migrador y aplicación), Management accesible, proxy inverso con TLS y límites de tasa/tamaño (Caddy), Prometheus (opcional), contenedor.
 
 ## Variables (solo nombres; los valores van en el gestor de secretos)
-`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATOR_USER`, `DB_MIGRATOR_PASSWORD`, `MANAGEMENT_API_URL`, `MANAGEMENT_JWKS_URI`, `MANAGEMENT_TOKEN_URL`, `MANAGEMENT_CLIENT_ID`, `MANAGEMENT_CLIENT_SECRET`, `MANAGEMENT_APP_KEY`, `TENANT_JWT_ISSUER`, `CORS_ALLOWED_ORIGINS`, `METRICS_USER`, `METRICS_PASSWORD`, `PAYMENTS_GATEWAY`, `OBSERVABILITY_RETENTION` (opcional, `P60D`), `API_DOCS_ENABLED` (**false** en producción), `PORT` (8080), `SPRING_PROFILES_ACTIVE=prod`.
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATOR_USER`, `DB_MIGRATOR_PASSWORD`, `MANAGEMENT_API_URL`, `MANAGEMENT_JWKS_URI`, `MANAGEMENT_TOKEN_URL`, `MANAGEMENT_CLIENT_ID`, `MANAGEMENT_CLIENT_SECRET`, `MANAGEMENT_APP_KEY`, `TENANT_JWT_ISSUER`, `CORS_ALLOWED_ORIGINS`, `METRICS_USER`, `METRICS_PASSWORD`, `PAYMENTS_GATEWAY`, `RESEND_API_KEY` y `MAIL_FROM` (opcionales; sin las dos no se envía ni se encola ningún correo; el dominio de `MAIL_FROM` debe estar verificado en Resend), `OBSERVABILITY_RETENTION` (opcional, `P60D`), `API_DOCS_ENABLED` (**false** en producción), `PORT` (8080), `SPRING_PROFILES_ACTIVE=prod`.
 
 ## Pasos
 1. En Management: crear la cuenta de servicio `stuvvion-stuvcommerce` (scopes `entitlements:read usage:write`, `appKey=stuvcommerce`) y publicar los planes de Commerce.
@@ -24,6 +24,7 @@ PITR o `pg_dump --format=custom` cifrado diario, retención 14 d + 8 sem + 6 mes
 | Todas las ventas denegadas | Management inaccesible > gracia, o suscripción inactiva | Verificar Management y la cuenta de servicio; ver ADR-005 |
 | El outbox crece | Relé detenido o Management rechaza `usage/events` | Logs del relé; los eventos se reintentan; `outbox_pending` |
 | App no arranca | `PAYMENTS_GATEWAY` distinto de `sandbox` o `nuvei`, `nuvei` sin una `PAYMENTS_CREDENTIALS_KEY` válida (32 bytes en base64), o JWKS inaccesible | Revisar variables y red |
+| No llegan los correos | `GET /api/v1/admin/mail-settings` devuelve `available: false`, o Resend rechaza el remitente | Revisar `RESEND_API_KEY` y `MAIL_FROM`; los pendientes están en `notifications_mail` |
 | Sobreventa sospechada | — | No debe ocurrir (`CHECK` en BD); revisar `inventory_reservation` y abrir incidente |
 
 ## Pendiente

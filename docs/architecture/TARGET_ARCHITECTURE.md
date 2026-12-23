@@ -35,7 +35,7 @@ Plataforma y tenancy · Organización y tienda · Catálogo · Precios y promoci
 `/store/v1/**` (público con clave de tienda) y `/api/v1/admin/**` (JWT). Versionado en ruta; cambios incompatibles = `/v2`. Errores RFC 9457. Paginación por cursor (`limit`, `cursor`, `nextCursor`). `Idempotency-Key` obligatoria en operaciones que crean pedidos/cobros. Concurrencia optimista con `version`/`If-Match` donde haya edición concurrente. OpenAPI generado y probado.
 
 ## Extensibilidad
-Puertos para: `PaymentGateway`, `ShippingProvider`, `TaxProvider`, `NotificationSender`, `SearchProvider`, `ErpConnector`, `ObjectStorage`. Implementaciones internas de confianza en el mismo proceso; **ningún código de terceros se ejecuta dentro del núcleo** (los plugins de terceros, si llegan, serán servicios externos con manifiesto, permisos y webhooks, nunca carga dinámica de código).
+Puertos para: `PaymentGateway`, `ShippingProvider`, `TaxProvider`, `MailSender`, `SearchProvider`, `ErpConnector`, `ObjectStorage`. Implementaciones internas de confianza en el mismo proceso; **ningún código de terceros se ejecuta dentro del núcleo** (los plugins de terceros, si llegan, serán servicios externos con manifiesto, permisos y webhooks, nunca carga dinámica de código).
 
 ## Despliegue
 Imagen única, configuración 100 % por variables de entorno, secretos externos, mismos artefactos para SaaS y despliegue privado (licencia/entitlements validados por el mismo contrato con Management o un equivalente local).

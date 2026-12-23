@@ -20,6 +20,7 @@ import org.stuvvion.stuvcommerce.support.ORG
 
 class StoreKeyServiceTest {
     private class FakeStores : StoreDirectory {
+        override suspend fun primary(organizationId: UUID): StoreRef? = null
         val stores = mutableMapOf<Pair<UUID, UUID>, StoreRef>()
         fun add(org: UUID, active: Boolean = true) = StoreRef(UUID.randomUUID(), "main", "Main", active, "USD", "es-EC", "America/Guayaquil").also { stores[org to it.id] = it }
         override suspend fun find(organizationId: UUID, storeId: UUID) = stores[organizationId to storeId]

@@ -1,0 +1,157 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { pay, quote as askQuote } from '@/app/actions';
+import { formatPrice } from '@/lib/format';
+import { tokenizeCard } from '@/lib/nuvei';
+import type { CartLine, PaymentConfig, Quote } from '@/lib/types';
+
+const DISCOUNT_ISSUES: Record<string, string> = {
+    UNKNOWN: 'Ese código no existe.', NOT_ACTIVE: 'Ese código todavía no se puede usar.', EXPIRED: 'Ese código ya venció.', BELOW_MINIMUM: 'Tu compra no llega al mínimo de ese código.',
+    USED_UP: 'Ese código ya se agotó.', ALREADY_USED: 'Ya usaste ese código.', CURRENCY_MISMATCH: 'Ese código es para otra moneda.',
+};
+const FAILURES: Record<string, string> = { payment_declined: 'Tu banco rechazó el pago. Prueba con otra tarjeta.', out_of_stock: 'Alguien compró la última unidad. Vuelve al carrito y revísalo.' };
+
+type Props = { lines: CartLine[]; initial: Quote; payment: PaymentConfig; countries: string[]; locale: string };
+
+export function CheckoutForm({ lines, initial, payment, countries, locale }: Props) {
+    const router = useRouter();
+    const [quote, setQuote] = useState(initial);
+    const [email, setEmail] = useState('');
+    const [address, setAddress] = useState({ recipient: '', line1: '', city: '', postalCode: '', country: countries[0] ?? 'EC' });
+    const [rate, setRate] = useState<string>();
+    const [code, setCode] = useState('');
+    const [applied, setApplied] = useState<string>();
+    const [card, setCard] = useState({ number: '', holder: '', expiry: '', cvc: '' });
+    const [quoting, setQuoting] = useState(false);
+    const [paying, setPaying] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    /** Un intento cuya respuesta se perdió se repite tal cual: con la misma clave nunca se cobra dos veces. */
+    const unanswered = useRef<Parameters<typeof pay>[0] | null>(null);
+
+    const { country } = address;
+    const city = address.city.trim();
+    useEffect(() => {
+        let current = true;
+        setQuoting(true);
+        const timer = setTimeout(async () => {
+            const r = await askQuote({ country, city: city || undefined, shippingRateId: rate, discountCode: applied, customerEmail: email.includes('@') ? email.trim() : undefined }).catch(() => null);
+            if (!current) return;
+            setQuoting(false);
+            if (!r?.ok) return setError(r?.error ?? 'No hay conexión. Inténtalo otra vez.');
+            setQuote(r.value); setError(null);
+            if (r.value.shippingRequired && !r.value.shipping) setRate([...r.value.shippingOptions].sort((a, b) => a.priceCents - b.priceCents)[0]?.id);
+        }, 400);
+        return () => { current = false; clearTimeout(timer); };
+        // El correo solo influye en los códigos de un uso por persona.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [country, city, rate, applied, applied ? email : '']);
+
+    const money = (cents: number) => formatPrice(cents, quote.currency, locale);
+    const free = quote.totalCents === 0;
+    const sandbox = payment.provider === 'sandbox';
+    const noShipping = quote.shippingRequired && city !== '' && !quoting && quote.shippingOptions.length === 0;
+    /** Otro destino puede tener otras formas de envío: se vuelve a elegir la más barata. */
+    function change(next: Partial<typeof address>) {
+        setAddress({ ...address, ...next });
+        if (next.city !== undefined || next.country !== undefined) setRate(undefined);
+    }
+    const field = (name: 'recipient' | 'line1' | 'city' | 'postalCode') => ({ value: address[name], onChange: (e: { target: { value: string } }) => change({ [name]: e.target.value }), required: true, maxLength: 200 });
+
+    async function submit() {
+        setPaying(true); setError(null);
+        try {
+            let input = unanswered.current;
+            if (!input) {
+                const customerEmail = email.trim().toLowerCase();
+                const paymentToken = free ? '' : sandbox ? 'tok_ok' : await tokenizeCard(payment, customerEmail, card);
+                input = { key: crypto.randomUUID(), customerEmail, address: { ...address, city }, paymentToken, expectedTotalCents: quote.totalCents, shippingRateId: quote.shipping?.id, discountCode: (!quote.discountIssue && quote.discountCode) || undefined };
+            }
+            unanswered.current = input;
+            const result = await pay(input);
+            if (!result.unknown) unanswered.current = null;
+            if (!result.ok) return setError(result.unknown ? 'No sabemos si el pago llegó a la tienda. Pulsa otra vez: no se te cobrará dos veces.' : result.error);
+            const { status, failureReason, id } = result.value;
+            if (status === 'FAILED') return setError(FAILURES[(failureReason ?? '').split(':')[0]] ?? 'No pudimos completar la compra. No se te cobró nada.');
+            router.push(`/pedido/${id}`);
+        } catch (e) {
+            setError(unanswered.current ? 'Se cortó la conexión. Pulsa otra vez: no se te cobrará dos veces.' : e instanceof Error ? e.message : 'No se pudo pagar.');
+        } finally {
+            setPaying(false);
+        }
+    }
+
+    return (
+        <form className="checkout" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+            <div>
+                <h1>Pagar</h1>
+                <fieldset disabled={paying}>
+                    <legend>Tus datos</legend>
+                    <label>Correo <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={254} /></label>
+                    <label>Nombre de quien recibe <input autoComplete="name" {...field('recipient')} /></label>
+                    <label>Dirección <input autoComplete="street-address" {...field('line1')} /></label>
+                    <div className="pair">
+                        <label>Ciudad <input autoComplete="address-level2" {...field('city')} /></label>
+                        <label>Código postal <input autoComplete="postal-code" inputMode="numeric" {...field('postalCode')} /></label>
+                    </div>
+                    {countries.length > 1 && (
+                        <label>País <select autoComplete="country" value={country} onChange={(e) => change({ country: e.target.value })}>
+                            {countries.map((c) => <option key={c} value={c}>{new Intl.DisplayNames([locale], { type: 'region' }).of(c)}</option>)}
+                        </select></label>
+                    )}
+                </fieldset>
+
+                {quote.shippingRequired && (
+                    <fieldset disabled={paying}>
+                        <legend>Envío</legend>
+                        {!city && <p className="muted">Escribe tu ciudad para ver las formas de envío.</p>}
+                        {noShipping && <p className="error">Todavía no enviamos a esa ciudad.</p>}
+                        {city && quote.shippingOptions.map((o) => (
+                            <label key={o.id} className="option">
+                                <input type="radio" name="shipping" checked={quote.shipping?.id === o.id} onChange={() => setRate(o.id)} />
+                                <span>{o.name}{o.minDays != null && <small className="muted"> {o.maxDays && o.maxDays !== o.minDays ? `${o.minDays} a ${o.maxDays} días` : o.minDays === 1 ? '1 día' : `${o.minDays} días`}</small>}</span>
+                                <strong>{o.priceCents ? money(o.priceCents) : 'Gratis'}</strong>
+                            </label>
+                        ))}
+                    </fieldset>
+                )}
+
+                {!free && (
+                    <fieldset disabled={paying}>
+                        <legend>Tarjeta</legend>
+                        {sandbox ? <p className="notice">Tienda en modo de prueba: no se cobra nada.</p> : (
+                            <>
+                                <label>Número <input inputMode="numeric" autoComplete="cc-number" value={card.number} onChange={(e) => setCard({ ...card, number: e.target.value })} required maxLength={23} /></label>
+                                <label>Nombre en la tarjeta <input autoComplete="cc-name" value={card.holder} onChange={(e) => setCard({ ...card, holder: e.target.value })} required maxLength={80} /></label>
+                                <div className="pair">
+                                    <label>Vence (MM/AA) <input inputMode="numeric" autoComplete="cc-exp" placeholder="MM/AA" value={card.expiry} onChange={(e) => setCard({ ...card, expiry: e.target.value })} required maxLength={7} /></label>
+                                    <label>Código de seguridad <input inputMode="numeric" autoComplete="cc-csc" value={card.cvc} onChange={(e) => setCard({ ...card, cvc: e.target.value })} required maxLength={4} /></label>
+                                </div>
+                                <p className="muted">Los datos de tu tarjeta van directo a la pasarela de pago. Esta tienda no los ve ni los guarda.</p>
+                            </>
+                        )}
+                    </fieldset>
+                )}
+            </div>
+
+            <aside>
+                <h2>Tu compra</h2>
+                <ul>{lines.map((l) => <li key={l.sku}><span>{l.quantity} × {l.name}</span><span>{money(l.lineCents)}</span></li>)}</ul>
+                <div className="code">
+                    <label>Código de descuento <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={40} autoCapitalize="characters" /></label>
+                    <button type="button" className="quiet" disabled={paying || quoting} onClick={() => setApplied(code.trim() || undefined)}>Aplicar</button>
+                </div>
+                {applied && quote.discountIssue && <p className="error">{DISCOUNT_ISSUES[quote.discountIssue] ?? 'Ese código no se puede usar en esta compra.'}</p>}
+                <dl aria-busy={quoting}>
+                    <div><dt>Subtotal</dt><dd>{money(quote.subtotalCents)}</dd></div>
+                    {quote.discountCode && !quote.discountIssue && <div><dt>Descuento {quote.discountCode}</dt><dd>{quote.discountCents ? `−${money(quote.discountCents)}` : 'Envío gratis'}</dd></div>}
+                    {quote.shipping && <div><dt>Envío</dt><dd>{quote.shipping.priceCents ? money(quote.shipping.priceCents) : 'Gratis'}</dd></div>}
+                    <div className="total"><dt>Total</dt><dd>{money(quote.totalCents)}</dd></div>
+                </dl>
+                {error && <p role="alert" className="error">{error}</p>}
+                <button disabled={paying || quoting || noShipping || (quote.shippingRequired && !quote.shipping)}>{paying ? 'Procesando el pago…' : `Pagar ${money(quote.totalCents)}`}</button>
+            </aside>
+        </form>
+    );
+}
