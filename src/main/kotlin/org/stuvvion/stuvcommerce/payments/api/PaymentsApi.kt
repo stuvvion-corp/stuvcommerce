@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.payments.api
 
+import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
 import java.util.UUID
 
 sealed interface ChargeResult {
@@ -16,7 +17,7 @@ interface PaymentsApi {
     /** ¿Puede cobrar esta organización? false si le falta configurar su cuenta en la pasarela. */
     suspend fun ready(organizationId: UUID): Boolean
     /** Idempotente por (organización, ref): repetir la llamada devuelve el mismo resultado y no cobra dos veces. */
-    suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String): ChargeResult
+    suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String, taxed: List<TaxedAmount> = emptyList()): ChargeResult
     /** Devuelve true si el pago queda reembolsado o nunca se capturó; false si hay que reintentar. */
     suspend fun refund(organizationId: UUID, ref: UUID): Boolean
 }

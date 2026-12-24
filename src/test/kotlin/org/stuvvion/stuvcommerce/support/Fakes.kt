@@ -112,7 +112,7 @@ class FakeOrdersApi : OrdersApi {
 class FakePaymentsApi : PaymentsApi {
     var ready = true
     override suspend fun ready(organizationId: UUID) = ready
-    override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String): ChargeResult = ChargeResult.Captured("t")
+    override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String, taxed: List<org.stuvvion.stuvcommerce.shared.domain.TaxedAmount>): ChargeResult = ChargeResult.Captured("t")
     override suspend fun refund(organizationId: UUID, ref: UUID) = true
 }
 

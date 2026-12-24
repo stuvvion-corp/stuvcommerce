@@ -39,8 +39,8 @@ class R2dbcProductRepository(private val db: DatabaseClient) : ProductRepository
     override suspend fun insert(p: Product, searchText: String) {
         write(
             p, searchText,
-            "INSERT INTO catalog_product (id, org_id, slug, name, description, brand, status, currency, options, images, seo_title, seo_description, search_text, created_at, updated_at) " +
-                "VALUES (:id,:org,:slug,:name,:desc,:brand,:st,:cur,CAST(:opts AS jsonb),CAST(:imgs AS jsonb),:st1,:sd,:q,:at,:upd)",
+            "INSERT INTO catalog_product (id, org_id, slug, name, description, brand, status, currency, options, images, seo_title, seo_description, search_text, created_at, updated_at, vat_percent) " +
+                "VALUES (:id,:org,:slug,:name,:desc,:brand,:st,:cur,CAST(:opts AS jsonb),CAST(:imgs AS jsonb),:st1,:sd,:q,:at,:upd,:vat)",
         ) { it.bind("at", p.createdAt.utc()) }
         writeVariants(p)
         writeCategories(p)
@@ -50,7 +50,7 @@ class R2dbcProductRepository(private val db: DatabaseClient) : ProductRepository
         write(
             p, searchText,
             "UPDATE catalog_product SET slug = :slug, name = :name, description = :desc, brand = :brand, status = :st, currency = :cur, options = CAST(:opts AS jsonb), images = CAST(:imgs AS jsonb), " +
-                "seo_title = :st1, seo_description = :sd, search_text = :q, updated_at = :upd WHERE org_id = :org AND id = :id",
+                "seo_title = :st1, seo_description = :sd, search_text = :q, updated_at = :upd, vat_percent = :vat WHERE org_id = :org AND id = :id",
         ) { it }
         db.sql("DELETE FROM catalog_variant WHERE product_id = :p AND NOT (sku = ANY(:skus))").bind("p", p.id).bind("skus", p.variants.map { it.sku }.toTypedArray()).fetch().awaitRowsUpdated()
         writeVariants(p)
@@ -63,6 +63,7 @@ class R2dbcProductRepository(private val db: DatabaseClient) : ProductRepository
             db.sql(sql).bind("id", p.id).bind("org", p.organizationId).bind("slug", p.slug).bind("name", p.name).bind("desc", p.description).bindOrNull("brand", p.brand, String::class.java)
                 .bind("st", p.status.name).bind("cur", p.currency.code).bind("opts", optionsJson(p.options)).bind("imgs", imagesJson(p.images))
                 .bindOrNull("st1", p.seoTitle, String::class.java).bindOrNull("sd", p.seoDescription, String::class.java).bind("q", searchText).bind("upd", p.updatedAt.utc())
+                .bindOrNull("vat", p.vatPercent, Int::class.javaObjectType)
                 .let(more).fetch().awaitRowsUpdated()
         } catch (_: DuplicateKeyException) { throw CatalogDuplicate("slug") }
     }
@@ -144,7 +145,7 @@ class R2dbcProductRepository(private val db: DatabaseClient) : ProductRepository
         Currency(text("currency")!!.trim()),
         Json.parseToJsonElement(text("options_json")!!).jsonArray.map { o -> ProductOption(o.jsonObject.string("name")!!, o.jsonObject["values"]!!.jsonArray.map { it.jsonPrimitive.content }) },
         emptyList(), Json.parseToJsonElement(text("images_json")!!).jsonArray.map { ProductImage(it.jsonObject.string("url")!!, it.jsonObject.string("alt")) },
-        emptyList(), text("seo_title"), text("seo_description"), instant("created_at")!!, instant("updated_at")!!,
+        emptyList(), text("seo_title"), text("seo_description"), instant("created_at")!!, instant("updated_at")!!, get("vat_percent", Int::class.javaObjectType),
     )
 
     private fun JsonObject.string(key: String): String? = get(key)?.jsonPrimitive?.contentOrNull
@@ -153,6 +154,6 @@ class R2dbcProductRepository(private val db: DatabaseClient) : ProductRepository
 
     private companion object {
         const val COLUMNS = "p.id, p.org_id, p.slug, p.name, p.description, p.brand, p.status, p.currency, p.options::text AS options_json, p.images::text AS images_json, " +
-            "p.seo_title, p.seo_description, p.created_at, p.updated_at"
+            "p.seo_title, p.seo_description, p.created_at, p.updated_at, p.vat_percent"
     }
 }

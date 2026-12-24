@@ -16,11 +16,13 @@ data class ProductImageRequest(val url: String, val alt: String? = null)
 /** Ficha completa. Sin `slug` se deriva del nombre (al crear) o se conserva (al editar). `description` admite Markdown. */
 data class ProductRequest(
     val name: String, val currency: String, val variants: List<VariantRequest>, val slug: String? = null, val description: String = "", val brand: String? = null,
+    /** IVA del producto: 0, 5 o 15; ausente = el de la tienda. */
+    val vatPercent: Int? = null,
     val status: ProductStatus = ProductStatus.DRAFT, val options: List<ProductOptionRequest> = emptyList(), val images: List<ProductImageRequest> = emptyList(),
     val categoryIds: List<UUID> = emptyList(), val seoTitle: String? = null, val seoDescription: String? = null,
 ) {
     fun toInput() = ProductInput(
-        name, currency, variants.map { VariantInput(it.sku, it.priceCents, it.compareAtCents, it.optionValues, it.imageUrl, it.active) }, slug, description, brand, status,
+        name, currency, variants.map { VariantInput(it.sku, it.priceCents, it.compareAtCents, it.optionValues, it.imageUrl, it.active) }, slug, description, brand, status, vatPercent,
         options.map { ProductOption(it.name, it.values) }, images.map { ProductImage(it.url, it.alt) }, categoryIds, seoTitle, seoDescription,
     )
 }

@@ -29,8 +29,8 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
             .bind("cur", order.currency).bind("tot", order.totalCents).bindOrNull("cust", order.customerId, UUID::class.java).bind("at", order.createdAt.utc())
             .bind("dc", order.charges.discountCents).bindOrNull("dcode", order.charges.discountCode, String::class.java).bind("sc", order.charges.shippingCents).bindOrNull("sm", order.charges.shippingMethod, String::class.java).fetch().awaitRowsUpdated()
         if (n == 1L) order.lines.forEach { l ->
-            db.sql("INSERT INTO orders_line (order_id, sku, name, quantity, unit_cents) VALUES (:o,:sku,:n,:q,:u)")
-                .bind("o", order.id).bind("sku", l.sku).bind("n", l.name).bind("q", l.quantity).bind("u", l.unitCents).fetch().awaitRowsUpdated()
+            db.sql("INSERT INTO orders_line (order_id, sku, name, quantity, unit_cents, vat_percent) VALUES (:o,:sku,:n,:q,:u,:vat)")
+                .bind("o", order.id).bind("sku", l.sku).bind("n", l.name).bind("q", l.quantity).bind("u", l.unitCents).bindOrNull("vat", l.vatPercent, Int::class.javaObjectType).fetch().awaitRowsUpdated()
         }
         return findByRef(order.organizationId, order.ref)!!
     }
@@ -58,8 +58,8 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
             .bind("org", org).bind("since", since.utc()).map { r, _ -> r.get("n", Long::class.javaObjectType)!! }.awaitOne()
 
     private suspend fun Order.withLines(): Order {
-        val lines = db.sql("SELECT sku, name, quantity, unit_cents FROM orders_line WHERE order_id = :o ORDER BY sku").bind("o", id)
-            .map { r, _ -> OrderLine(r.get("sku", String::class.java)!!, r.get("name", String::class.java)!!, r.get("quantity", Int::class.javaObjectType)!!, r.get("unit_cents", Long::class.javaObjectType)!!) }
+        val lines = db.sql("SELECT sku, name, quantity, unit_cents, vat_percent FROM orders_line WHERE order_id = :o ORDER BY sku").bind("o", id)
+            .map { r, _ -> OrderLine(r.get("sku", String::class.java)!!, r.get("name", String::class.java)!!, r.get("quantity", Int::class.javaObjectType)!!, r.get("unit_cents", Long::class.javaObjectType)!!, r.get("vat_percent", Int::class.javaObjectType)) }
             .flow().toList()
         return copy(lines = lines)
     }

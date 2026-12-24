@@ -124,7 +124,7 @@ class CartService(
         val priced = price(cart)
         if (priced.lines.isEmpty()) throw InvalidInputException("the cart is empty")
         priced.lines.firstOrNull { it.issue != null }?.let { throw ConflictException("${it.issue!!.name.lowercase()}: ${it.sku}") }
-        return CartSnapshot(cart.currency, priced.lines.map { CartLineSnapshot(it.sku, it.quantity, it.product!!.name, it.unitCents) })
+        return CartSnapshot(cart.currency, priced.lines.map { CartLineSnapshot(it.sku, it.quantity, it.product!!.name, it.unitCents, it.product.vatPercent) })
     }
 
     /** Si el comprador abrió otro carrito mientras tanto, solo puede quedar uno abierto: el recuperado se une a ese. */

@@ -9,4 +9,4 @@ interface CatalogApi {
 }
 
 /** `name` incluye la variante ("Camiseta · M / Rojo"). */
-data class SellableProduct(val sku: String, val name: String, val unitCents: Long, val currency: String, val slug: String? = null, val imageUrl: String? = null)
+data class SellableProduct(val sku: String, val name: String, val unitCents: Long, val currency: String, val slug: String? = null, val imageUrl: String? = null, val vatPercent: Int? = null)

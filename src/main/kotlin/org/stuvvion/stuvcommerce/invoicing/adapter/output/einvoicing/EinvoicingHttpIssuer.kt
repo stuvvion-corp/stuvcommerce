@@ -56,7 +56,7 @@ class EinvoicingHttpIssuer(private val http: WebClient, private val tokens: Orga
     private fun buyer(request: InvoiceRequest) = with(request.buyer) { mapOf("idType" to idType, "id" to idNumber, "name" to name, "address" to address, "email" to email) }
 
     private fun lines(request: InvoiceRequest) = request.lines.map {
-        mapOf("mainCode" to it.code, "description" to it.description, "quantity" to it.quantity, "unitPrice" to it.unitPrice, "discount" to it.discount, "vat" to VAT_RATES.getValue(request.vatPercent))
+        mapOf("mainCode" to it.code, "description" to it.description, "quantity" to it.quantity, "unitPrice" to it.unitPrice, "discount" to it.discount, "vat" to VAT_RATES.getValue(it.vatPercent ?: request.vatPercent))
     }
 
     private suspend fun post(organizationId: UUID, path: String, idempotencyKey: String, body: Any): Emission {

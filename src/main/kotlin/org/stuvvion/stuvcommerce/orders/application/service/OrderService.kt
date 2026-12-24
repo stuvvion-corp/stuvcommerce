@@ -25,7 +25,7 @@ class OrderService(private val repo: OrderRepository, private val notifications:
         val total = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) } - charges.discountCents + charges.shippingCents
         val o = Order(
             UUID.randomUUID(), organizationId, ref, OrderStatus.PENDING, customerEmail, currency, total, null,
-            lines.map { OrderLine(it.sku, it.name, it.quantity, it.unitCents) }, now, now, customerId, charges,
+            lines.map { OrderLine(it.sku, it.name, it.quantity, it.unitCents, it.vatPercent) }, now, now, customerId, charges,
         )
         return tx.inTransaction { repo.insertIfAbsent(o) }.toSummary()
     }

@@ -16,6 +16,7 @@ data class ProductResponse(
     val id: UUID, val slug: String, val name: String, val description: String, val brand: String?, val status: String, val currency: String,
     val options: List<ProductOptionResponse>, val variants: List<VariantResponse>, val images: List<ProductImageResponse>, val categoryIds: List<UUID>,
     val seoTitle: String?, val seoDescription: String?, val createdAt: Instant, val updatedAt: Instant,
+    val vatPercent: Int?,
 )
 data class ProductPageResponse(val items: List<ProductResponse>, val nextPage: Int?)
 
@@ -41,7 +42,7 @@ private fun ProductOption.toResponse() = ProductOptionResponse(name, values)
 fun Product.toResponse() = ProductResponse(
     id, slug, name, description, brand, status.name, currency.code, options.map { it.toResponse() },
     variants.map { VariantResponse(it.sku, it.title, it.price.value, it.compareAt?.value, it.optionValues, it.imageUrl, it.active) },
-    images.map { it.toResponse() }, categoryIds, seoTitle, seoDescription, createdAt, updatedAt,
+    images.map { it.toResponse() }, categoryIds, seoTitle, seoDescription, createdAt, updatedAt, vatPercent,
 )
 fun Page<Product>.toResponse() = ProductPageResponse(items.map { it.toResponse() }, nextPage)
 

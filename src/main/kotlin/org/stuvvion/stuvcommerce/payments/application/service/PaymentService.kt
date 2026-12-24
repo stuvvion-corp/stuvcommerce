@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.payments.application.service
 
+import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -23,13 +24,13 @@ class PaymentService(private val gateway: PaymentGateway, private val repo: Paym
 
     override suspend fun ready(organizationId: UUID): Boolean = gateway.ready(organizationId)
 
-    override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String): ChargeResult {
+    override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String, taxed: List<TaxedAmount>): ChargeResult {
         // Un importe 0 no se envía a la pasarela, pero el pedido sí necesita constancia del pago.
         val p = repo.insertIfAbsent(organizationId, ref, orderId, amountCents, currency, now())
         if (p.status != PaymentStatus.PENDING) return p.asResult()
         if (amountCents == 0L) return settle(p, PaymentStatus.CAPTURED, "free", null)
         if (!repo.claimSend(organizationId, p.id, now())) return confirm(p)
-        return when (val o = gateway.capture(GatewayCharge(organizationId, p.id, amountCents, currency, paymentToken, customerEmail))) {
+        return when (val o = gateway.capture(GatewayCharge(organizationId, p.id, amountCents, currency, paymentToken, customerEmail, taxed))) {
             is GatewayOutcome.Captured -> settle(p, PaymentStatus.CAPTURED, o.gatewayRef, null)
             is GatewayOutcome.Declined -> settle(p, PaymentStatus.DECLINED, o.gatewayRef, o.reason)
             is GatewayOutcome.NotProcessed -> { repo.releaseSend(organizationId, p.id, now()); ChargeResult.Unavailable(o.reason) }

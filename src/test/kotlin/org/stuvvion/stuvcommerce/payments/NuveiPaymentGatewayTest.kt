@@ -10,6 +10,7 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -82,6 +83,14 @@ class NuveiPaymentGatewayTest {
         assertEquals("ana@example.com", body.getValue("user").jsonObject.getValue("id").jsonPrimitive.content)
         assertTrue(String(Base64.getDecoder().decode(r.token)).startsWith("APP-SERVER;"))
         assertFalse(r.body.contains("server-key"))
+    }
+
+    @Test fun `only the taxed part goes into taxable_amount when some products pay no VAT`() = runBlocking<Unit> {
+        respond = { _, _ -> 200 to tx("success", 3, amount = "16.50") }
+        gateway().capture(charge(1650).copy(taxed = listOf(TaxedAmount(null, 1150), TaxedAmount(0, 500))))
+        val order = Json.parseToJsonElement(requests.single().body).jsonObject.getValue("order").jsonObject
+        fun amount(name: String) = order.getValue(name).jsonPrimitive.content.toBigDecimal().setScale(2)
+        assertEquals(listOf("16.50", "10.00", "1.50", "15.00").map(::BigDecimal), listOf(amount("amount"), amount("taxable_amount"), amount("vat"), amount("tax_percentage")))
     }
 
     @Test fun `declines, challenges and rejected requests are final`() = runBlocking<Unit> {

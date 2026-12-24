@@ -42,4 +42,16 @@ class InvoiceLinesTest {
             assertTrue(lines.all { it.discount.signum() >= 0 && it.unitPrice.signum() >= 0 && it.unitPrice.scale() <= 6 })
         }
     }
+
+    @Test fun `products with their own rate are invoiced at it and still add up`() {
+        val random = Random(11)
+        repeat(3_000) {
+            val items = List(random.nextInt(1, 6)) { i -> InvoiceItem("S$i", "P$i", random.nextInt(1, 20), random.nextLong(1, 200_000), listOf(null, 0, 5, 15).random(random)) }
+            val subtotal = items.sumOf { it.unitCents * it.quantity }
+            val o = order(items, discount = random.nextLong(0, subtotal), shipping = random.nextLong(0, 2_000))
+            val lines = InvoiceLines.of(o, 15)
+            assertEquals(o.totalCents, lines.sumOf { invoiced(listOf(it), it.vatPercent ?: 15) }, "$o")
+            items.forEach { item -> assertEquals(item.vatPercent ?: 15, lines.first { it.code == item.code }.vatPercent ?: 15) }
+        }
+    }
 }

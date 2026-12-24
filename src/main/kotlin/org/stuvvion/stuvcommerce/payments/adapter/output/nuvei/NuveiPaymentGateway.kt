@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.payments.adapter.output.nuvei
 
+import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.net.ConnectException
@@ -121,12 +122,20 @@ class NuveiPaymentGateway(
     /** Los precios incluyen IVA: Paymentez exige el desglose y que cuadre con el total. */
     internal fun debitBody(c: GatewayCharge, vatPercent: BigDecimal): JsonObject {
         val total = BigDecimal.valueOf(c.amountCents, 2)
-        val taxable = total.divide(BigDecimal.ONE + vatPercent.movePointLeft(2), 2, RoundingMode.HALF_UP)
+        // taxable_amount es solo lo gravado, sin IVA; lo que va al 0 % queda dentro de amount. Paymentez admite una tarifa: la de la parte gravada mayor.
+        val byRate = c.taxed.ifEmpty { listOf(TaxedAmount(null, c.amountCents)) }
+            .groupBy { it.vatPercent?.let(Int::toBigDecimal) ?: vatPercent }
+            .mapValues { (_, parts) -> BigDecimal.valueOf(parts.sumOf { it.grossCents }, 2) }
+            .filter { (rate, gross) -> rate.signum() > 0 && gross.signum() > 0 }
+        val bases = byRate.mapValues { (rate, gross) -> gross.divide(BigDecimal.ONE + rate.movePointLeft(2), 2, RoundingMode.HALF_UP) }
+        val taxable = bases.values.fold(BigDecimal.ZERO.setScale(2), BigDecimal::add)
+        val vat = byRate.values.fold(BigDecimal.ZERO.setScale(2), BigDecimal::add) - taxable
+        val percentage = byRate.maxByOrNull { it.value }?.key ?: BigDecimal.ZERO
         return buildJsonObject {
             putJsonObject("user") { put("id", c.customerEmail); put("email", c.customerEmail) }
             putJsonObject("order") {
                 put("amount", total); put("description", "Pedido ${c.paymentId}"); put("dev_reference", c.paymentId.toString())
-                put("vat", total - taxable); put("taxable_amount", taxable); put("tax_percentage", vatPercent)
+                put("vat", vat); put("taxable_amount", taxable); put("tax_percentage", percentage)
             }
             putJsonObject("card") { put("token", c.token) }
         }
