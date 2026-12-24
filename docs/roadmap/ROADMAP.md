@@ -19,4 +19,4 @@ Cada fase termina con: suite verde, migraciones probadas, OpenAPI actualizado, d
 5. `Idempotency-Key` con hash del cuerpo (R-05).
 
 ## Funciones anunciadas por los planes de Management que **aún no existen** en Commerce
-Tarjetas regalo, multimoneda, informes, antifraude, B2B, personalización del checkout, dominios propios, personal/ubicaciones. Hasta implementarlas, los planes no deben prometerlas como disponibles.
+Informes, antifraude, personalización del checkout, dominios propios, personal/ubicaciones, y cotizaciones y aprobaciones B2B. Las tarjetas regalo, los precios en otras monedas (solo para mostrar), la caja y los clientes de empresa ya existen ([ADR-013](../decisions/ADR-013-tarjetas-regalo-caja-empresas-monedas.md)). Hasta implementarlas, los planes no deben prometerlas como disponibles.
