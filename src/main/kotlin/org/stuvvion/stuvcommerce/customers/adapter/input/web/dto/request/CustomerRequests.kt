@@ -10,12 +10,22 @@ data class RegisterCustomerRequest(
     @field:NotBlank @field:Size(max = 200) val name: String,
     @field:Size(max = 26) val phone: String? = null,
     @field:NotBlank @field:Size(min = 10, max = 72) val password: String,
+    /** Permiso para avisarle si deja productos en el carrito. */
+    val cartReminders: Boolean = false,
 )
 
 data class SignInRequest(@field:NotBlank @field:Size(max = 254) val email: String, @field:NotBlank @field:Size(max = 72) val password: String)
 
+data class PasswordResetRequest(@field:NotBlank @field:Size(max = 254) val email: String)
+
+data class PasswordResetConfirmRequest(
+    @field:NotBlank @field:Size(max = 254) val email: String,
+    @field:NotBlank @field:Size(max = 16) val code: String,
+    @field:NotBlank @field:Size(min = 10, max = 72) val password: String,
+)
+
 /** Campo ausente = no cambia. `phone` vacío = quitarlo. */
-data class UpdateCustomerRequest(@field:Size(min = 1, max = 200) val name: String? = null, @field:Size(max = 26) val phone: String? = null)
+data class UpdateCustomerRequest(@field:Size(min = 1, max = 200) val name: String? = null, @field:Size(max = 26) val phone: String? = null, val cartReminders: Boolean? = null)
 
 data class CustomerAddressRequest(
     @field:Size(max = 60) val label: String? = null,

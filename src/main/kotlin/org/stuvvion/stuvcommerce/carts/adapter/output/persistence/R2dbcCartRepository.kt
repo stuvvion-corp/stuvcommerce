@@ -69,6 +69,12 @@ class R2dbcCartRepository(private val db: DatabaseClient) : CartRepository {
             .bind("at", now.utc()).bind("org", org).bind("ck", checkoutId).fetch().awaitRowsUpdated()
     }
 
+    override suspend fun claimIdle(org: UUID, after: Instant, before: Instant, now: Instant, limit: Int): List<Cart> =
+        db.sql(
+            "UPDATE cart_cart SET reminded_at = :now WHERE id IN (SELECT c.id FROM cart_cart c WHERE c.org_id = :org AND c.status = 'OPEN' AND c.customer_id IS NOT NULL AND c.reminded_at IS NULL " +
+                "AND c.updated_at < :before AND c.updated_at > :after AND EXISTS (SELECT 1 FROM cart_item i WHERE i.cart_id = c.id) ORDER BY c.updated_at LIMIT :n FOR UPDATE SKIP LOCKED) RETURNING *",
+        ).bind("now", now.utc()).bind("org", org).bind("before", before.utc()).bind("after", after.utc()).bind("n", limit).map { r, _ -> r.toCart() }.flow().toList().map { it.withItems() }
+
     override suspend fun convert(org: UUID, checkoutId: UUID, now: Instant) {
         db.sql("UPDATE cart_cart SET status = 'CONVERTED', updated_at = :at WHERE org_id = :org AND checkout_id = :ck AND status = 'CHECKOUT'")
             .bind("at", now.utc()).bind("org", org).bind("ck", checkoutId).fetch().awaitRowsUpdated()

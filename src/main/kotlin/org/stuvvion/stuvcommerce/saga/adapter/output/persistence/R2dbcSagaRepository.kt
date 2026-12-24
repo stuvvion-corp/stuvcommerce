@@ -33,7 +33,7 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
             .bind("dc", state.totals.discountCents).bindOrNull("dcode", state.totals.discountCode, String::class.java).bind("sc", state.totals.shippingCents).bindOrNull("sm", state.totals.shippingMethod, String::class.java)
             .bind("at", state.createdAt.utc()).fetch().awaitRowsUpdated()
         if (n == 1L) state.lines.forEach {
-            db.sql("INSERT INTO saga_line (saga_id, sku, quantity, name, unit_cents) VALUES (:s,:sku,:q,:n,:u)").bind("s", state.id).bind("sku", it.sku).bind("q", it.quantity).bind("n", it.name).bind("u", it.unitCents).fetch().awaitRowsUpdated()
+            db.sql("INSERT INTO saga_line (saga_id, sku, quantity, name, unit_cents, vat_percent) VALUES (:s,:sku,:q,:n,:u,:vat)").bind("s", state.id).bind("sku", it.sku).bind("q", it.quantity).bind("n", it.name).bind("u", it.unitCents).bindOrNull("vat", it.vatPercent, Int::class.javaObjectType).fetch().awaitRowsUpdated()
         }
         val existing = db.sql("SELECT * FROM saga_instance WHERE org_id = :org AND idempotency_key = :ik").bind("org", state.organizationId).bind("ik", state.idempotencyKey)
             .map { r, _ -> r.toState() }.awaitOneOrNull()!!
@@ -78,8 +78,8 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
             .map { r, _ -> r.toState() }.flow().toList().map { it.withLines() }
 
     private suspend fun SagaState.withLines(): SagaState {
-        val ls = db.sql("SELECT sku, quantity, name, unit_cents FROM saga_line WHERE saga_id = :s ORDER BY sku").bind("s", id)
-            .map { r, _ -> SagaLine(r.get("sku", String::class.java)!!, r.get("quantity", Int::class.javaObjectType)!!, r.get("name", String::class.java)!!, r.long("unit_cents")!!) }.flow().toList()
+        val ls = db.sql("SELECT sku, quantity, name, unit_cents, vat_percent FROM saga_line WHERE saga_id = :s ORDER BY sku").bind("s", id)
+            .map { r, _ -> SagaLine(r.get("sku", String::class.java)!!, r.get("quantity", Int::class.javaObjectType)!!, r.get("name", String::class.java)!!, r.long("unit_cents")!!, r.get("vat_percent", Int::class.javaObjectType)) }.flow().toList()
         return copy(lines = ls)
     }
 

@@ -13,6 +13,7 @@ import org.stuvvion.stuvcommerce.customers.application.port.output.CustomerRepos
 import org.stuvvion.stuvcommerce.customers.domain.model.Customer
 import org.stuvvion.stuvcommerce.customers.domain.model.CustomerAddress
 import org.stuvvion.stuvcommerce.customers.domain.model.CustomerCredential
+import org.stuvvion.stuvcommerce.customers.domain.model.PasswordReset
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.bindOrNull
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.instant
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.utc
@@ -67,11 +68,12 @@ class R2dbcCustomerRepository(private val db: DatabaseClient) : CustomerReposito
 
     override suspend fun erase(org: UUID, id: UUID, now: Instant): Boolean {
         val n = db.sql(
-            "UPDATE customers_customer SET email = 'erased-' || id, name = '', phone = NULL, password_hash = NULL, erased_at = :at, updated_at = :at " +
+            "UPDATE customers_customer SET email = 'erased-' || id, name = '', phone = NULL, password_hash = NULL, cart_reminders = false, erased_at = :at, updated_at = :at " +
                 "WHERE org_id = :org AND id = :id AND erased_at IS NULL",
         ).bind("at", now.utc()).bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
         if (n != 1L) return false
         db.sql("DELETE FROM customers_address WHERE org_id = :org AND customer_id = :id").bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
+        db.sql("DELETE FROM customers_password_reset WHERE org_id = :org AND customer_id = :id").bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
         db.sql("UPDATE customers_session SET revoked_at = :at WHERE org_id = :org AND customer_id = :id AND revoked_at IS NULL")
             .bind("at", now.utc()).bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
         return true
@@ -91,6 +93,38 @@ class R2dbcCustomerRepository(private val db: DatabaseClient) : CustomerReposito
     override suspend fun revokeSession(org: UUID, tokenHash: String, now: Instant) {
         db.sql("UPDATE customers_session SET revoked_at = :at WHERE token_hash = :h AND org_id = :org AND revoked_at IS NULL")
             .bind("at", now.utc()).bind("h", tokenHash).bind("org", org).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun setCartReminders(org: UUID, id: UUID, enabled: Boolean, now: Instant) {
+        db.sql("UPDATE customers_customer SET cart_reminders = :v, updated_at = :at WHERE org_id = :org AND id = :id AND erased_at IS NULL")
+            .bind("v", enabled).bind("at", now.utc()).bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun passwordReset(org: UUID, customerId: UUID): PasswordReset? =
+        db.sql("SELECT * FROM customers_password_reset WHERE org_id = :org AND customer_id = :c").bind("org", org).bind("c", customerId).map { r, _ ->
+            PasswordReset(customerId, r.get("code_hash", String::class.java)!!, r.get("attempts", Int::class.javaObjectType)!!, r.instant("expires_at")!!, r.instant("created_at")!!)
+        }.awaitOneOrNull()
+
+    override suspend fun savePasswordReset(org: UUID, reset: PasswordReset) {
+        db.sql(
+            "INSERT INTO customers_password_reset (org_id, customer_id, code_hash, attempts, expires_at, created_at) VALUES (:org,:c,:h,0,:exp,:at) " +
+                "ON CONFLICT (org_id, customer_id) DO UPDATE SET code_hash = :h, attempts = 0, expires_at = :exp, created_at = :at",
+        ).bind("org", org).bind("c", reset.customerId).bind("h", reset.codeHash).bind("exp", reset.expiresAt.utc()).bind("at", reset.createdAt.utc()).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun useResetAttempt(org: UUID, customerId: UUID, maxAttempts: Int, now: Instant): Boolean =
+        db.sql("UPDATE customers_password_reset SET attempts = attempts + 1 WHERE org_id = :org AND customer_id = :c AND attempts < :max AND expires_at > :now")
+            .bind("org", org).bind("c", customerId).bind("max", maxAttempts).bind("now", now.utc()).fetch().awaitRowsUpdated() == 1L
+
+    override suspend fun consumePasswordReset(org: UUID, customerId: UUID, codeHash: String): Boolean =
+        db.sql("DELETE FROM customers_password_reset WHERE org_id = :org AND customer_id = :c AND code_hash = :h")
+            .bind("org", org).bind("c", customerId).bind("h", codeHash).fetch().awaitRowsUpdated() == 1L
+
+    override suspend fun changePassword(org: UUID, customerId: UUID, passwordHash: String, now: Instant) {
+        db.sql("UPDATE customers_customer SET password_hash = :pw, failed_attempts = 0, locked_until = NULL, updated_at = :at WHERE org_id = :org AND id = :id AND erased_at IS NULL")
+            .bind("pw", passwordHash).bind("at", now.utc()).bind("org", org).bind("id", customerId).fetch().awaitRowsUpdated()
+        db.sql("UPDATE customers_session SET revoked_at = :at WHERE org_id = :org AND customer_id = :id AND revoked_at IS NULL")
+            .bind("at", now.utc()).bind("org", org).bind("id", customerId).fetch().awaitRowsUpdated()
     }
 
     override suspend fun addresses(org: UUID, customerId: UUID): List<CustomerAddress> =
@@ -116,7 +150,7 @@ class R2dbcCustomerRepository(private val db: DatabaseClient) : CustomerReposito
 
     private fun Readable.toCustomer() = Customer(
         get("id", UUID::class.java)!!, get("org_id", UUID::class.java)!!, get("email", String::class.java)!!, get("name", String::class.java)!!,
-        get("phone", String::class.java), get("password_hash", String::class.java) != null, instant("created_at")!!,
+        get("phone", String::class.java), get("password_hash", String::class.java) != null, instant("created_at")!!, get("cart_reminders", Boolean::class.javaObjectType)!!,
     )
 
     private fun Readable.toAddress() = CustomerAddress(

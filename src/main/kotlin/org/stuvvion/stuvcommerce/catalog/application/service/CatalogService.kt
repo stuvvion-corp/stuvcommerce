@@ -102,7 +102,7 @@ class CatalogService(
     override suspend fun sellable(organizationId: UUID, sku: String): SellableProduct? {
         val (p, v) = repo.findBySku(organizationId, sku) ?: return null
         if (v !in p.onSale) return null
-        return SellableProduct(v.sku, if (v.title.isEmpty()) p.name else "${p.name} · ${v.title}", v.price.value, p.currency.code, p.slug, v.imageUrl ?: p.images.firstOrNull()?.url)
+        return SellableProduct(v.sku, if (v.title.isEmpty()) p.name else "${p.name} · ${v.title}", v.price.value, p.currency.code, p.slug, v.imageUrl ?: p.images.firstOrNull()?.url, p.vatPercent)
     }
 
     // ---- reglas ----
@@ -134,6 +134,7 @@ class CatalogService(
             id, org, slug, required("name", i.name, 200), i.description.trim().also { if (it.length > 20_000) throw InvalidInputException("description is too long") },
             optional("brand", i.brand, 120), i.status, currency(i.currency), options, variants, i.images.map { ProductImage(imageUrl(it.url), optional("image alt", it.alt, 300)) },
             inCategories, optional("seoTitle", i.seoTitle, 200), optional("seoDescription", i.seoDescription, 500), now, now,
+            i.vatPercent?.also { if (it !in setOf(0, 5, 15)) throw InvalidInputException("vatPercent must be 0, 5 or 15") },
         )
     }
 

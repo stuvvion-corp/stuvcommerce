@@ -22,6 +22,7 @@ interface MailRepository {
     suspend fun retryAt(id: UUID, at: Instant)
     /** Cierra el correo y borra el destinatario y el contenido. */
     suspend fun close(id: UUID, sent: Boolean, now: Instant)
+    suspend fun cartReminderOrganizations(): List<UUID>
     suspend fun settings(organizationId: UUID): MailSettings?
     suspend fun saveSettings(organizationId: UUID, settings: MailSettings, now: Instant)
 }

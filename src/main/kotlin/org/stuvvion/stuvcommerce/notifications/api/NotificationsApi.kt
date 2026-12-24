@@ -13,6 +13,14 @@ data class OrderNotice(
 )
 
 interface NotificationsApi {
+    /** false: esta instalación no puede enviar correo. */
+    val available: Boolean
+    /** Código para cambiar la contraseña de la cuenta del comprador. */
+    suspend fun passwordReset(organizationId: UUID, email: String, code: String)
+    /** Organizaciones que activaron el aviso de carrito abandonado; vacío si no hay proveedor de correo. */
+    suspend fun cartReminderOrganizations(): List<UUID>
+    /** Aviso de carrito abandonado; sale una sola vez por carrito. */
+    suspend fun cartReminder(organizationId: UUID, cartId: UUID, email: String, lines: List<NoticeLine>, currency: String)
     /** Deja los correos en cola, en la misma transacción que cambia el pedido. Cada uno sale una sola vez por pedido aunque se repita la llamada. */
     suspend fun order(organizationId: UUID, event: OrderEvent, notice: OrderNotice)
 }

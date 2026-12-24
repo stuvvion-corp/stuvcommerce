@@ -1,5 +1,7 @@
 package org.stuvvion.stuvcommerce.saga.domain.model
 
+import org.stuvvion.stuvcommerce.shared.domain.spreadDiscount
+import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -12,10 +14,18 @@ enum class SagaStatus { RUNNING, COMPENSATING, COMPLETED, COMPENSATED, MANUAL_IN
 enum class SagaStep { RESERVE_STOCK, CREATE_ORDER, CHARGE_PAYMENT, CREATE_SHIPMENT, FINALIZE }
 
 /** Nombre y precio quedan congelados al iniciar la compra: lo que se cobra es lo que el comprador vio. */
-data class SagaLine(val sku: String, val quantity: Int, val name: String, val unitCents: Long)
+data class SagaLine(val sku: String, val quantity: Int, val name: String, val unitCents: Long, val vatPercent: Int? = null)
 
 data class SagaTotals(val discountCents: Long, val discountCode: String?, val shippingCents: Long, val shippingMethod: String?) {
     fun totalOf(lines: List<SagaLine>): Long = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) } - discountCents + shippingCents
+
+    /** Lo que se cobra, separado por tarifa de IVA; el envío va con la de la tienda. */
+    fun taxed(lines: List<SagaLine>): List<TaxedAmount> {
+        val amounts = lines.map { Math.multiplyExact(it.unitCents, it.quantity.toLong()) }
+        val discounts = spreadDiscount(discountCents, amounts)
+        val goods = lines.mapIndexed { i, l -> TaxedAmount(l.vatPercent, amounts[i] - discounts[i]) }
+        return if (shippingCents > 0) goods + TaxedAmount(null, shippingCents) else goods
+    }
     companion object { val NONE = SagaTotals(0, null, 0, null) }
 }
 data class SagaAddress(val recipient: String, val line1: String, val city: String, val postalCode: String, val country: String)

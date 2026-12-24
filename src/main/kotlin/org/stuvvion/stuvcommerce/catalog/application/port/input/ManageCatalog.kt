@@ -13,7 +13,7 @@ data class ProductInput(
     val name: String, val currency: String, val variants: List<VariantInput>,
     /** Vacío: se deriva del nombre. */
     val slug: String? = null,
-    val description: String = "", val brand: String? = null, val status: ProductStatus = ProductStatus.DRAFT,
+    val description: String = "", val brand: String? = null, val status: ProductStatus = ProductStatus.DRAFT, val vatPercent: Int? = null,
     val options: List<ProductOption> = emptyList(), val images: List<ProductImage> = emptyList(), val categoryIds: List<UUID> = emptyList(),
     val seoTitle: String? = null, val seoDescription: String? = null,
 )

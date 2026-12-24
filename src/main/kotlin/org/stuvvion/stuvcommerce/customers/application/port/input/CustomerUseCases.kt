@@ -11,11 +11,15 @@ data class CustomerDetail(val customer: Customer, val addresses: List<CustomerAd
 
 /** Cuenta del comprador en la tienda. */
 interface CustomerAccount {
-    suspend fun register(organizationId: UUID, email: String, name: String, phone: String?, password: String): CustomerSession
+    suspend fun register(organizationId: UUID, email: String, name: String, phone: String?, password: String, cartReminders: Boolean = false): CustomerSession
+    /** Envía un código al correo si tiene cuenta. No dice si la tiene. */
+    suspend fun requestPasswordReset(organizationId: UUID, email: String)
+    /** Cambia la contraseña con el código, cierra las sesiones anteriores y abre una nueva. */
+    suspend fun resetPassword(organizationId: UUID, email: String, code: String, password: String): CustomerSession
     suspend fun signIn(organizationId: UUID, email: String, password: String): CustomerSession
     suspend fun signOut(organizationId: UUID, token: String?)
     suspend fun profile(organizationId: UUID, token: String?): Customer
-    suspend fun updateProfile(organizationId: UUID, token: String?, name: String?, phone: String?): Customer
+    suspend fun updateProfile(organizationId: UUID, token: String?, name: String?, phone: String?, cartReminders: Boolean? = null): Customer
     suspend fun addresses(organizationId: UUID, token: String?): List<CustomerAddress>
     suspend fun addAddress(organizationId: UUID, token: String?, input: AddressInput): CustomerAddress
     suspend fun updateAddress(organizationId: UUID, token: String?, id: UUID, input: AddressInput): CustomerAddress

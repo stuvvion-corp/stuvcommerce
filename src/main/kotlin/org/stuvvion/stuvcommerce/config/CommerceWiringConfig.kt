@@ -23,6 +23,7 @@ import org.stuvvion.stuvcommerce.carts.adapter.output.persistence.R2dbcCartRepos
 import org.stuvvion.stuvcommerce.carts.application.service.CartService
 import org.stuvvion.stuvcommerce.catalog.adapter.output.persistence.R2dbcProductRepository
 import org.stuvvion.stuvcommerce.catalog.application.service.CatalogService
+import org.stuvvion.stuvcommerce.carts.adapter.input.scheduler.CartReminderScheduler
 import org.stuvvion.stuvcommerce.customers.adapter.output.persistence.R2dbcCustomerRepository
 import org.stuvvion.stuvcommerce.customers.adapter.output.security.BcryptPasswordHasher
 import org.stuvvion.stuvcommerce.customers.application.service.CustomerService
@@ -132,9 +133,11 @@ class CommerceWiringConfig {
         StoreService(R2dbcStoreRepository(db), gate, outbox, tx, clock)
     @Bean fun storeKeyService(db: DatabaseClient, stores: StoreService, clock: Clock) = StoreKeyService(R2dbcStoreKeyRepository(db), stores, clock)
 
-    @Bean fun customerService(db: DatabaseClient, tx: TransactionRunner, clock: Clock) = CustomerService(R2dbcCustomerRepository(db), BcryptPasswordHasher(), tx, clock)
-    @Bean fun cartService(db: DatabaseClient, catalog: CatalogService, inventory: InventoryService, customers: CustomerService, stores: StoreService, tx: TransactionRunner, clock: Clock) =
-        CartService(R2dbcCartRepository(db), catalog, inventory, customers, stores, tx, clock)
+    @Bean fun customerService(db: DatabaseClient, tx: TransactionRunner, clock: Clock, notifications: NotificationService) =
+        CustomerService(R2dbcCustomerRepository(db), BcryptPasswordHasher(), tx, clock, notifications)
+    @Bean fun cartService(db: DatabaseClient, catalog: CatalogService, inventory: InventoryService, customers: CustomerService, stores: StoreService, tx: TransactionRunner, clock: Clock, notifications: NotificationService) =
+        CartService(R2dbcCartRepository(db), catalog, inventory, customers, stores, tx, clock, notifications)
+    @Bean fun cartReminderScheduler(carts: CartService) = CartReminderScheduler(carts)
 
     // ---- Pagos: `sandbox` no cobra; `nuvei` cobra con la cuenta de cada comercio y exige la clave que cifra sus credenciales ----
     @Bean fun paymentsBackend(

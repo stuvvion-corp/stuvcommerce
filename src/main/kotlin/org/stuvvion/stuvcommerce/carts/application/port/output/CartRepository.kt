@@ -19,5 +19,7 @@ interface CartRepository {
     suspend fun markCheckout(org: UUID, id: UUID, checkoutId: UUID, now: Instant)
     suspend fun findByCheckout(org: UUID, checkoutId: UUID): Cart?
     suspend fun reopen(org: UUID, checkoutId: UUID, now: Instant)
+    /** Aparta (una sola vez por carrito) los que tienen comprador y productos y no cambian desde antes de [before] pero sí después de [after]. */
+    suspend fun claimIdle(org: UUID, after: Instant, before: Instant, now: Instant, limit: Int): List<Cart>
     suspend fun convert(org: UUID, checkoutId: UUID, now: Instant)
 }

@@ -5,6 +5,7 @@ import java.util.UUID
 import org.stuvvion.stuvcommerce.customers.domain.model.Customer
 import org.stuvvion.stuvcommerce.customers.domain.model.CustomerAddress
 import org.stuvvion.stuvcommerce.customers.domain.model.CustomerCredential
+import org.stuvvion.stuvcommerce.customers.domain.model.PasswordReset
 
 interface CustomerRepository {
     /** Crea la cuenta o activa la de un invitado con ese correo. null si el correo ya tiene cuenta. */
@@ -22,6 +23,18 @@ interface CustomerRepository {
     suspend fun openSession(org: UUID, customerId: UUID, tokenHash: String, now: Instant, expiresAt: Instant)
     suspend fun findBySession(org: UUID, tokenHash: String, now: Instant): Customer?
     suspend fun revokeSession(org: UUID, tokenHash: String, now: Instant)
+
+    suspend fun setCartReminders(org: UUID, id: UUID, enabled: Boolean, now: Instant)
+
+    suspend fun passwordReset(org: UUID, customerId: UUID): PasswordReset?
+    /** Sustituye el código anterior. */
+    suspend fun savePasswordReset(org: UUID, reset: PasswordReset)
+    /** Cuenta un intento; false si ya no quedan o el código caducó. */
+    suspend fun useResetAttempt(org: UUID, customerId: UUID, maxAttempts: Int, now: Instant): Boolean
+    /** Gasta el código: false si otra petición ya lo usó. */
+    suspend fun consumePasswordReset(org: UUID, customerId: UUID, codeHash: String): Boolean
+    /** Guarda la contraseña nueva, quita el bloqueo y cierra todas las sesiones. */
+    suspend fun changePassword(org: UUID, customerId: UUID, passwordHash: String, now: Instant)
 
     suspend fun addresses(org: UUID, customerId: UUID): List<CustomerAddress>
     suspend fun saveAddress(org: UUID, customerId: UUID, address: CustomerAddress, now: Instant): Boolean

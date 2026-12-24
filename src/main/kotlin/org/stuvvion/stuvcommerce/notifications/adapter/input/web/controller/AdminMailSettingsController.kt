@@ -23,6 +23,7 @@ class AdminMailSettingsController(private val settings: ManageMailSettings) {
     @PutMapping
     suspend fun save(auth: Authentication, @RequestBody body: MailSettingsRequest): MailSettingsResponse {
         auth.requireOwner()
-        return settings.save(auth.organizationId(), body.toSettings()).toResponse(settings.available)
+        val current = settings.get(auth.organizationId())
+        return settings.save(auth.organizationId(), body.toSettings(current)).toResponse(settings.available)
     }
 }

@@ -8,4 +8,6 @@
 - **Remitente:** la dirección es de la plataforma (`MAIL_FROM`) con el nombre de la tienda; las respuestas van al comercio. Enviar desde el dominio de cada comercio exige verificarlo en Resend y queda para más adelante.
 - **Sin proveedor configurado** no se encola nada, para no enviar de golpe correos viejos el día que se configure.
 
-**Pendiente:** carritos abandonados (necesitan consentimiento del comprador y enlace de baja), plantillas editables y dominio propio por comercio.
+**Carrito abandonado:** un solo aviso por carrito, entre 1 y 7 días sin cambios, solo si el comercio lo activa (`cartReminders`, apagado por defecto) **y** el comprador con cuenta lo permitió; se desactiva desde su cuenta. Los invitados no reciben nada. El texto del permiso necesita revisión legal (LOPDP).
+
+**Pendiente:** plantillas editables y dominio propio por comercio.

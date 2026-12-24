@@ -2,7 +2,7 @@ package org.stuvvion.stuvcommerce.carts.api
 
 import java.util.UUID
 
-data class CartLineSnapshot(val sku: String, val quantity: Int, val name: String, val unitCents: Long)
+data class CartLineSnapshot(val sku: String, val quantity: Int, val name: String, val unitCents: Long, val vatPercent: Int? = null)
 data class CartSnapshot(val currency: String, val lines: List<CartLineSnapshot>)
 
 /** Ciclo de compra del carrito. Todas las operaciones son idempotentes por `checkoutId`. */

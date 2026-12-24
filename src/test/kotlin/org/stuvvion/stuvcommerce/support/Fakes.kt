@@ -112,7 +112,7 @@ class FakeOrdersApi : OrdersApi {
 class FakePaymentsApi : PaymentsApi {
     var ready = true
     override suspend fun ready(organizationId: UUID) = ready
-    override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String): ChargeResult = ChargeResult.Captured("t")
+    override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String, taxed: List<org.stuvvion.stuvcommerce.shared.domain.TaxedAmount>): ChargeResult = ChargeResult.Captured("t")
     override suspend fun refund(organizationId: UUID, ref: UUID) = true
 }
 
@@ -126,6 +126,7 @@ class FakeCartsApi(var snapshot: CartSnapshot = CartSnapshot("USD", listOf(CartL
 }
 
 class FakeCustomersApi : CustomersApi {
+    override suspend fun reminderContact(organizationId: java.util.UUID, customerId: java.util.UUID): org.stuvvion.stuvcommerce.customers.api.CustomerRef? = null
     val sessions = mutableMapOf<String, CustomerRef>()
     val addresses = mutableMapOf<UUID, SavedAddress>()
     override suspend fun authenticate(organizationId: UUID, token: String?): CustomerRef? =

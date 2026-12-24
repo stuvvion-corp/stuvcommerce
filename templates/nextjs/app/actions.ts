@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { cartId, currentCart, forgetCart, rememberCart } from '@/lib/cart';
+import { forgetCustomer } from '@/lib/session';
 import { getQuote, getStore, openCart, payCart, putItem, StoreError } from '@/lib/store';
 import type { Checkout, PayInput, Quote, QuoteInput } from '@/lib/types';
 
@@ -12,6 +13,10 @@ async function attempt<T>(run: () => Promise<T>, conflict: string): Promise<Resu
     try {
         return { ok: true, value: await run() };
     } catch (e) {
+        if (e instanceof StoreError && e.status === 401) {
+            await forgetCustomer(); await forgetCart();
+            return { ok: false, error: 'Tu sesión venció. Inténtalo otra vez o entra de nuevo.' };
+        }
         if (e instanceof StoreError && e.status === 409) return { ok: false, error: e.message.startsWith('price_changed') ? 'Algún precio cambió. Revisa el total y vuelve a pagar.' : e.message.startsWith('discount_') ? 'El código de descuento ya no se puede usar. Quítalo para continuar.' : conflict };
         if (e instanceof StoreError && e.status === 404) return { ok: false, error: 'Este producto ya no está a la venta.' };
         if (e instanceof StoreError && e.status === 400) return { ok: false, error: 'Revisa los datos: hay alguno que no es válido.' };

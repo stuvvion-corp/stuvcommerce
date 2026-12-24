@@ -816,6 +816,60 @@
         }
       }
     },
+    "/store/v1/customers/password-resets": {
+      "post": {
+        "tags": [
+          "storefront-customer-controller"
+        ],
+        "operationId": "requestReset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {}
+          }
+        }
+      }
+    },
+    "/store/v1/customers/password-resets/confirm": {
+      "post": {
+        "tags": [
+          "storefront-customer-controller"
+        ],
+        "operationId": "reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/store/v1/customers/me/addresses": {
       "get": {
         "tags": [
@@ -2229,6 +2283,47 @@
         }
       }
     },
+    "/api/v1/admin/reports/sales": {
+      "get": {
+        "tags": [
+          "admin-sales-report-controller"
+        ],
+        "operationId": "sales",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 30
+            }
+          },
+          {
+            "name": "zone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "America/Guayaquil"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/payments": {
       "get": {
         "tags": [
@@ -3023,6 +3118,13 @@
               "null"
             ]
           },
+          "vatPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -3198,6 +3300,13 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "vatPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -3529,6 +3638,12 @@
           },
           "merchantEmails": {
             "type": "boolean"
+          },
+          "cartReminders": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -3554,6 +3669,9 @@
             "type": "boolean"
           },
           "merchantEmails": {
+            "type": "boolean"
+          },
+          "cartReminders": {
             "type": "boolean"
           }
         }
@@ -3835,6 +3953,9 @@
             "type": "string",
             "maxLength": 72,
             "minLength": 10
+          },
+          "cartReminders": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3868,6 +3989,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "cartReminders": {
+            "type": "boolean"
           }
         }
       },
@@ -3901,6 +4025,44 @@
           }
         },
         "required": [
+          "email",
+          "password"
+        ]
+      },
+      "PasswordResetRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "PasswordResetConfirmRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 0
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 0
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 72,
+            "minLength": 10
+          }
+        },
+        "required": [
+          "code",
           "email",
           "password"
         ]
@@ -4555,6 +4717,12 @@
             ],
             "maxLength": 26,
             "minLength": 0
+          },
+          "cartReminders": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -4891,6 +5059,100 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "CurrencySales": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "salesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundedOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundedCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "byDay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DaySales"
+            }
+          },
+          "topProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSales"
+            }
+          }
+        }
+      },
+      "DaySales": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "salesCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ProductSales": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SalesReport": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencySales"
+            }
           }
         }
       },

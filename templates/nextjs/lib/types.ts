@@ -27,3 +27,10 @@ export type PaymentConfig = { provider: string; environment: 'stg' | 'prod' | nu
 export type Address = { recipient: string; line1: string; city: string; postalCode: string; country: string };
 export type QuoteInput = { country?: string; city?: string; shippingRateId?: string; discountCode?: string; customerEmail?: string };
 export type PayInput = { key: string; customerEmail: string; address: Address; paymentToken: string; expectedTotalCents: number; shippingRateId?: string; discountCode?: string; billing?: Billing };
+export type Customer = { id: string; email: string; name: string; cartReminders: boolean };
+export type CustomerSession = { customer: Customer; token: string; expiresAt: string };
+export type Order = {
+    id: string; status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'REFUNDED'; currency: string; totalCents: number; createdAt: string; lines: { sku: string; name: string; quantity: number }[];
+    shipment: (Address & { status: 'CREATED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED'; carrier: string | null; tracking: string | null; trackingUrl: string | null }) | null;
+};
+export type OrderPage = { items: Order[]; nextBefore: string | null };

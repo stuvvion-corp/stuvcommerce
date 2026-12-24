@@ -43,6 +43,8 @@ data class Product(
     val seoDescription: String?,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** IVA propio (0, 5 o 15); null = el de la tienda. */
+    val vatPercent: Int? = null,
 ) {
     /** Lo que ve un comprador. */
     val onSale: List<Variant> get() = if (status == ProductStatus.ACTIVE) variants.filter { it.active } else emptyList()

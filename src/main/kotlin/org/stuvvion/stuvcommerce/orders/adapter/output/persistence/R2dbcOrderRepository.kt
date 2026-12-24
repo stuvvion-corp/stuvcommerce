@@ -1,5 +1,8 @@
 package org.stuvvion.stuvcommerce.orders.adapter.output.persistence
 
+import org.stuvvion.stuvcommerce.orders.application.port.output.SalesRow
+import org.stuvvion.stuvcommerce.orders.domain.model.ProductSales
+import java.time.LocalDate
 import io.r2dbc.spi.Readable
 import java.time.Instant
 import java.util.UUID
@@ -29,8 +32,8 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
             .bind("cur", order.currency).bind("tot", order.totalCents).bindOrNull("cust", order.customerId, UUID::class.java).bind("at", order.createdAt.utc())
             .bind("dc", order.charges.discountCents).bindOrNull("dcode", order.charges.discountCode, String::class.java).bind("sc", order.charges.shippingCents).bindOrNull("sm", order.charges.shippingMethod, String::class.java).fetch().awaitRowsUpdated()
         if (n == 1L) order.lines.forEach { l ->
-            db.sql("INSERT INTO orders_line (order_id, sku, name, quantity, unit_cents) VALUES (:o,:sku,:n,:q,:u)")
-                .bind("o", order.id).bind("sku", l.sku).bind("n", l.name).bind("q", l.quantity).bind("u", l.unitCents).fetch().awaitRowsUpdated()
+            db.sql("INSERT INTO orders_line (order_id, sku, name, quantity, unit_cents, vat_percent) VALUES (:o,:sku,:n,:q,:u,:vat)")
+                .bind("o", order.id).bind("sku", l.sku).bind("n", l.name).bind("q", l.quantity).bind("u", l.unitCents).bindOrNull("vat", l.vatPercent, Int::class.javaObjectType).fetch().awaitRowsUpdated()
         }
         return findByRef(order.organizationId, order.ref)!!
     }
@@ -53,13 +56,30 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
             .bind("to", to).bindOrNull("why", reason, String::class.java).bind("at", now.utc()).bind("org", org).bind("ref", ref).bind("from", from)
             .fetch().awaitRowsUpdated() == 1L
 
+    override suspend fun salesByDay(org: UUID, since: Instant, zone: String): List<SalesRow> =
+        db.sql(
+            "SELECT (created_at AT TIME ZONE :zone)::date AS day, currency, status, count(*) AS n, sum(total_cents)::bigint AS total FROM orders_order " +
+                "WHERE org_id = :org AND created_at >= :since AND status IN ('CONFIRMED','REFUNDED') GROUP BY 1, 2, 3 ORDER BY 1",
+        ).bind("zone", zone).bind("org", org).bind("since", since.utc()).map { r, _ ->
+            SalesRow(r.get("day", LocalDate::class.java)!!, r.get("currency", String::class.java)!!.trim(), OrderStatus.valueOf(r.get("status", String::class.java)!!),
+                r.get("n", Long::class.javaObjectType)!!, r.get("total", Long::class.javaObjectType)!!)
+        }.flow().toList()
+
+    override suspend fun topProducts(org: UUID, since: Instant, currency: String, limit: Int): List<ProductSales> =
+        db.sql(
+            "SELECT l.sku, max(l.name) AS name, sum(l.quantity)::bigint AS units, sum(l.quantity * l.unit_cents)::bigint AS amount FROM orders_line l JOIN orders_order o ON o.id = l.order_id " +
+                "WHERE o.org_id = :org AND o.created_at >= :since AND o.status = 'CONFIRMED' AND o.currency = :cur GROUP BY l.sku ORDER BY amount DESC, l.sku LIMIT :n",
+        ).bind("org", org).bind("since", since.utc()).bind("cur", currency).bind("n", limit).map { r, _ ->
+            ProductSales(r.get("sku", String::class.java)!!, r.get("name", String::class.java)!!, r.get("units", Long::class.javaObjectType)!!, r.get("amount", Long::class.javaObjectType)!!)
+        }.flow().toList()
+
     override suspend fun countSince(org: UUID, since: Instant): Long =
         db.sql("SELECT count(*) AS n FROM orders_order WHERE org_id = :org AND created_at >= :since AND status <> 'CANCELLED'")
             .bind("org", org).bind("since", since.utc()).map { r, _ -> r.get("n", Long::class.javaObjectType)!! }.awaitOne()
 
     private suspend fun Order.withLines(): Order {
-        val lines = db.sql("SELECT sku, name, quantity, unit_cents FROM orders_line WHERE order_id = :o ORDER BY sku").bind("o", id)
-            .map { r, _ -> OrderLine(r.get("sku", String::class.java)!!, r.get("name", String::class.java)!!, r.get("quantity", Int::class.javaObjectType)!!, r.get("unit_cents", Long::class.javaObjectType)!!) }
+        val lines = db.sql("SELECT sku, name, quantity, unit_cents, vat_percent FROM orders_line WHERE order_id = :o ORDER BY sku").bind("o", id)
+            .map { r, _ -> OrderLine(r.get("sku", String::class.java)!!, r.get("name", String::class.java)!!, r.get("quantity", Int::class.javaObjectType)!!, r.get("unit_cents", Long::class.javaObjectType)!!, r.get("vat_percent", Int::class.javaObjectType)) }
             .flow().toList()
         return copy(lines = lines)
     }

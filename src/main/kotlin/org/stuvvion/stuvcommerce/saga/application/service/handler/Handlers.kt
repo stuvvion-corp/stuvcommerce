@@ -41,7 +41,7 @@ class CreateOrderHandler(private val orders: OrdersApi) : SagaStepHandler {
     override suspend fun execute(saga: SagaState): StepResult {
         val t = saga.totals
         orders.createPending(
-            saga.organizationId, saga.id, saga.customerEmail, saga.currency, saga.lines.map { PricedLine(it.sku, it.name, it.quantity, it.unitCents) }, saga.customerId,
+            saga.organizationId, saga.id, saga.customerEmail, saga.currency, saga.lines.map { PricedLine(it.sku, it.name, it.quantity, it.unitCents, it.vatPercent) }, saga.customerId,
             OrderCharges(t.discountCents, t.discountCode, t.shippingCents, t.shippingMethod),
         )
         return StepResult.Done
@@ -55,7 +55,7 @@ class ChargePaymentHandler(private val orders: OrdersApi, private val payments: 
         val order = orders.summary(saga.organizationId, saga.id) ?: return StepResult.Retry("order_missing")
         val token = saga.paymentToken.orEmpty()
         if (token.isEmpty() && order.totalCents > 0) return StepResult.Fail("missing_payment_token")
-        return when (val r = payments.charge(saga.organizationId, saga.id, order.id, order.totalCents, order.currency, token, saga.customerEmail)) {
+        return when (val r = payments.charge(saga.organizationId, saga.id, order.id, order.totalCents, order.currency, token, saga.customerEmail, saga.totals.taxed(saga.lines))) {
             is ChargeResult.Captured -> StepResult.Done
             is ChargeResult.Declined -> StepResult.Fail("payment_declined")
             is ChargeResult.Unavailable -> StepResult.Retry("payment_gateway_unavailable")

@@ -8,7 +8,7 @@ data class BuyerTaxData(val idType: TaxIdType, val idNumber: String, val name: S
 /** Códigos del SRI. */
 enum class TaxIdType(val sriCode: String) { RUC("04"), CEDULA("05"), PASSPORT("06"), FOREIGN_ID("08") }
 
-data class InvoiceItem(val code: String, val description: String, val quantity: Int, val unitCents: Long)
+data class InvoiceItem(val code: String, val description: String, val quantity: Int, val unitCents: Long, val vatPercent: Int? = null)
 
 /** Pedido pagado. Los precios ya incluyen IVA. */
 data class PaidOrder(

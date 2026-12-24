@@ -15,7 +15,7 @@ enum class InvoiceStatus { PENDING, SENT, AUTHORIZED, REJECTED, CANCELLED }
 
 data class InvoiceBuyer(val idType: String, val idNumber: String, val name: String, val address: String?, val email: String)
 
-data class InvoiceLine(val code: String, val description: String, val quantity: Int, val unitPrice: BigDecimal, val discount: BigDecimal)
+data class InvoiceLine(val code: String, val description: String, val quantity: Int, val unitPrice: BigDecimal, val discount: BigDecimal, /** null = la tarifa general de la solicitud. */ val vatPercent: Int? = null)
 
 /** Lo que se envía a facturación, salvo el punto de emisión (se toma el vigente al enviar). */
 data class InvoiceRequest(val issueDate: LocalDate, val buyer: InvoiceBuyer, val lines: List<InvoiceLine>, val vatPercent: Int, val totalCents: Long)
