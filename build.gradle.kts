@@ -38,6 +38,8 @@ dependencies {
     runtimeOnly(libs.postgresql.jdbc)
 
     implementation(libs.micrometer.prometheus)
+    implementation(platform(libs.aws.bom))
+    implementation(libs.aws.s3)
     implementation(libs.jackson.kotlin)
     implementation(libs.kotlin.reflect)
     implementation(libs.reactor.kotlin)

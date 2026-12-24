@@ -1,5 +1,7 @@
 package org.stuvvion.stuvcommerce.config
 
+import org.stuvvion.stuvcommerce.catalog.adapter.output.s3.S3PhotoStorage
+import org.stuvvion.stuvcommerce.catalog.application.service.PhotoService
 import java.time.Clock
 import java.time.Duration
 import org.springframework.beans.factory.annotation.Value
@@ -215,6 +217,12 @@ class CommerceWiringConfig {
     ) = CheckoutService(R2dbcSagaRepository(db), orchestrator, gate, orders, payments, carts, customers, catalog, promotions, CheckoutPricer(shipping, promotions), invoicing, tx, clock)
 
     @Bean fun sagaRecoveryScheduler(checkout: CheckoutService, @Value("\${stuvcommerce.saga.recovery-batch:20}") batch: Int) = SagaRecoveryScheduler(checkout, batch)
+
+    // ---- Fotos ----
+    @Bean fun photoStorage(@Value("\${stuvcommerce.media.bucket:}") bucket: String, @Value("\${stuvcommerce.media.region:us-east-1}") region: String) =
+        S3PhotoStorage(bucket, region)
+    @Bean fun photoService(storage: S3PhotoStorage, gate: EntitlementsGate, @Value("\${stuvcommerce.media.public-url:}") publicUrl: String) =
+        PhotoService(storage, gate, publicUrl)
 
     // ---- Observabilidad ----
     @Bean fun paymentHealth(db: DatabaseClient) = R2dbcPaymentHealth(db)
