@@ -9,10 +9,10 @@ Regla única: **un módulo solo conoce el paquete `api` de otro**. ArchUnit lo h
 | `pricing` | ✘ | listas de precio | `PricingApi` | `catalog` | El cliente nunca envía precios |
 | `inventory` | ✔ | stock, reservas, (futuro: almacenes, movimientos) | `InventoryApi` (reservar/liberar/confirmar) | — | Reserva atómica; `CHECK` en BD |
 | `customers` | ✔ | clientes, direcciones, sesiones (futuro: cuentas B2B) | `CustomersApi` | — | Cliente comercial ≠ usuario de plataforma |
-| `carts` | ✔ | carrito | `CartsApi` | `catalog`, `inventory`, `customers`, `stores` | No guarda precios; se bloquea mientras hay un pago en curso |
+| `carts` | ✔ | carrito | `CartsApi` | `catalog`, `inventory`, `customers`, `stores`, `notifications` | No guarda precios; se bloquea mientras hay un pago en curso |
 | `orders` | ✔ | pedido, líneas | `OrdersApi` | `shipping`, `payments`, `inventory` (guía y reembolso) | Máquina de estados; valores históricos congelados |
 | `payments` | ✔ (sandbox y Nuvei) | pagos, cuenta de Nuvei por comercio | `PaymentsApi` | puerto `PaymentGateway` | Nunca datos de tarjeta |
-| `notifications` | ✔ | correos de los pedidos y sus ajustes | `NotificationsApi` | `stores`, puerto `MailSender` | Cola propia; el correo se encola en la transacción del pedido |
+| `notifications` | ✔ | correos (pedidos, contraseña, carrito) y sus ajustes | `NotificationsApi` | `stores`, puerto `MailSender` | Cola propia; el correo se encola en la transacción del pedido |
 | `invoicing` | ✔ | ajustes, datos fiscales del comprador y estado de cada factura | `InvoicingApi` | puerto `InvoiceIssuer` (servicio de facturación) | La factura se anota en la transacción del pedido |
 | `shipping` | ✔ | envíos y tarifas | `ShippingApi` | puerto `ShippingProvider` | |
 | `tax` | ✘ | jurisdicciones, tasas, snapshots | `TaxApi` | puerto `TaxProvider` | País-agnóstico; Ecuador como mercado de validación |
@@ -24,7 +24,7 @@ Regla única: **un módulo solo conoce el paquete `api` de otro**. ArchUnit lo h
 | `returns` | ✘ | devoluciones | `ReturnsApi` | `orders`, `payments`, `inventory` | Autorización ≠ ejecución del reembolso |
 
 ## Reglas de dependencia (permitidas)
-`saga → {inventory, orders, payments, shipping, carts, customers, catalog, promotions, pricing, tax}` · `carts → {catalog, inventory, customers, stores}` · `orders → {customers, shipping, payments, inventory, notifications, invoicing}` · `saga → invoicing` · `notifications → stores` · `catalog → inventory` · `returns → {orders, payments, inventory}` · todos → `shared` (errores, dinero) y `entitlements`. **Prohibido**: ciclos, acceso a tablas ajenas, controladores con reglas de negocio, entidades de BD expuestas por la API.
+`saga → {inventory, orders, payments, shipping, carts, customers, catalog, promotions, pricing, tax}` · `carts → {catalog, inventory, customers, stores, notifications}` · `customers → notifications` · `orders → {customers, shipping, payments, inventory, notifications, invoicing}` · `saga → invoicing` · `notifications → stores` · `catalog → inventory` · `returns → {orders, payments, inventory}` · todos → `shared` (errores, dinero) y `entitlements`. **Prohibido**: ciclos, acceso a tablas ajenas, controladores con reglas de negocio, entidades de BD expuestas por la API.
 
 ## Qué no pertenece a Commerce
 Contenido y presentación (StuvGraph) · identidad, planes, cobro de la suscripción, entitlements (Management) · paneles visuales (futuro, fuera de este repositorio).

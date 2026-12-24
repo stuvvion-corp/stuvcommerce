@@ -3,6 +3,9 @@ package org.stuvvion.stuvcommerce.customers.application.service
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
+import org.stuvvion.stuvcommerce.shared.domain.UnavailableException
+import org.stuvvion.stuvcommerce.notifications.api.NotificationsApi
+import org.stuvvion.stuvcommerce.customers.domain.model.PasswordReset
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
@@ -30,17 +33,19 @@ class CustomerService(
     private val hasher: PasswordHasher,
     private val tx: TransactionRunner,
     private val clock: Clock,
+    private val notifications: NotificationsApi,
     private val random: SecureRandom = SecureRandom(),
 ) : CustomerAccount, ManageCustomers, CustomersApi {
 
-    override suspend fun register(organizationId: UUID, email: String, name: String, phone: String?, password: String): CustomerSession {
+    override suspend fun register(organizationId: UUID, email: String, name: String, phone: String?, password: String, cartReminders: Boolean): CustomerSession {
         val mail = email(email)
         val cleanName = name(name)
         val cleanPhone = phone(phone)
         password(password)
         val customer = repo.register(organizationId, mail, cleanName, cleanPhone, hasher.hash(password), clock.instant())
             ?: throw ConflictException("email already registered")
-        return openSession(organizationId, customer)
+        if (cartReminders) repo.setCartReminders(organizationId, customer.id, true, clock.instant())
+        return openSession(organizationId, customer.copy(cartReminders = cartReminders))
     }
 
     /** La respuesta es la misma si el correo no existe, la contraseña falla o la cuenta está bloqueada: no revela qué correos tienen cuenta. */
@@ -57,14 +62,49 @@ class CustomerService(
         return openSession(organizationId, c.customer)
     }
 
+    override suspend fun requestPasswordReset(organizationId: UUID, email: String) {
+        // La misma respuesta para cualquier correo: sin proveedor de correo, 503 para todos.
+        if (!notifications.available) throw UnavailableException("this store cannot send email")
+        val customer = repo.credential(organizationId, email.trim().lowercase())?.customer ?: return
+        val now = clock.instant()
+        tx.inTransaction {
+            val previous = repo.passwordReset(organizationId, customer.id)
+            if (previous != null && previous.createdAt.plus(RESET_COOLDOWN).isAfter(now)) return@inTransaction
+            val code = String(CharArray(CODE_LENGTH) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] })
+            repo.savePasswordReset(organizationId, PasswordReset(customer.id, hash(code), 0, now.plus(RESET_TTL), now))
+            notifications.passwordReset(organizationId, customer.email, code)
+        }
+    }
+
+    /** Correo sin cuenta, código equivocado, gastado o caducado: la misma respuesta. */
+    override suspend fun resetPassword(organizationId: UUID, email: String, code: String, password: String): CustomerSession {
+        password(password)
+        val invalid = InvalidInputException("invalid or expired code")
+        val customer = repo.credential(organizationId, email.trim().lowercase())?.customer ?: throw invalid
+        // Fuera de la transacción: el intento cuenta aunque el código falle.
+        if (!repo.useResetAttempt(organizationId, customer.id, MAX_ATTEMPTS, clock.instant())) throw invalid
+        val codeHash = hash(code.trim().uppercase())
+        if (repo.passwordReset(organizationId, customer.id)?.codeHash != codeHash) throw invalid
+        val passwordHash = hasher.hash(password)
+        return tx.inTransaction {
+            if (!repo.consumePasswordReset(organizationId, customer.id, codeHash)) throw invalid
+            repo.changePassword(organizationId, customer.id, passwordHash, clock.instant())
+            openSession(organizationId, customer)
+        }
+    }
+
     override suspend fun signOut(organizationId: UUID, token: String?) {
         if (token != null) repo.revokeSession(organizationId, hash(token), clock.instant())
     }
 
     override suspend fun profile(organizationId: UUID, token: String?): Customer = require(organizationId, token)
 
-    override suspend fun updateProfile(organizationId: UUID, token: String?, name: String?, phone: String?): Customer =
-        change(require(organizationId, token), name, phone)
+    override suspend fun updateProfile(organizationId: UUID, token: String?, name: String?, phone: String?, cartReminders: Boolean?): Customer {
+        val next = change(require(organizationId, token), name, phone)
+        if (cartReminders == null || cartReminders == next.cartReminders) return next
+        repo.setCartReminders(organizationId, next.id, cartReminders, clock.instant())
+        return next.copy(cartReminders = cartReminders)
+    }
 
     override suspend fun addresses(organizationId: UUID, token: String?): List<CustomerAddress> =
         repo.addresses(organizationId, require(organizationId, token).id)
@@ -106,6 +146,9 @@ class CustomerService(
 
     override suspend fun address(organizationId: UUID, customerId: UUID, addressId: UUID): SavedAddress? =
         repo.addresses(organizationId, customerId).firstOrNull { it.id == addressId }?.let { SavedAddress(it.recipient, it.line1, it.city, it.postalCode, it.country) }
+
+    override suspend fun reminderContact(organizationId: UUID, customerId: UUID): CustomerRef? =
+        repo.find(organizationId, customerId)?.takeIf { it.hasAccount && it.cartReminders }?.let { CustomerRef(it.id, it.email, it.name) }
 
     override suspend fun recordGuest(organizationId: UUID, email: String, name: String) =
         repo.insertGuestIfAbsent(organizationId, email.lowercase(), name.take(MAX_NAME), clock.instant())
@@ -155,6 +198,11 @@ class CustomerService(
     private companion object {
         const val TOKEN_PREFIX = "scs_"
         const val MAX_ATTEMPTS = 5
+        const val CODE_LENGTH = 8
+        /** Sin 0/O ni 1/I: el comprador lo copia a mano. */
+        const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val RESET_TTL: Duration = Duration.ofMinutes(30)
+        val RESET_COOLDOWN: Duration = Duration.ofMinutes(1)
         const val MAX_ADDRESSES = 20
         const val MAX_NAME = 200
         const val MAX_PASSWORD_BYTES = 72   // límite de BCrypt: más allá truncaría en silencio

@@ -1,6 +1,9 @@
 package org.stuvvion.stuvcommerce.carts.application.service
 
 import java.time.Clock
+import java.time.Duration
+import org.stuvvion.stuvcommerce.notifications.api.NoticeLine
+import org.stuvvion.stuvcommerce.notifications.api.NotificationsApi
 import java.util.UUID
 import org.stuvvion.stuvcommerce.carts.api.CartLineSnapshot
 import org.stuvvion.stuvcommerce.carts.api.CartSnapshot
@@ -37,7 +40,24 @@ class CartService(
     private val stores: StoreDirectory,
     private val tx: TransactionRunner,
     private val clock: Clock,
+    private val notifications: NotificationsApi,
 ) : ManageCart, CartsApi {
+
+    /** Avisa de los carritos con comprador sin cambios desde hace un día. Cada carrito, una vez. Devuelve cuántos avisos quedaron en cola. */
+    suspend fun remindAbandoned(limit: Int): Int {
+        val now = clock.instant()
+        var sent = 0
+        for (org in notifications.cartReminderOrganizations()) tx.inTransaction {
+            for (cart in repo.claimIdle(org, now - REMINDER_LIMIT, now - REMINDER_AFTER, now, limit)) {
+                val contact = customers.reminderContact(org, cart.customerId!!) ?: continue
+                val lines = price(cart).lines.filter { it.issue == null }.map { NoticeLine(it.product!!.name, it.quantity, it.unitCents * it.quantity) }
+                if (lines.isEmpty()) continue
+                notifications.cartReminder(org, cart.id, contact.email, lines, cart.currency)
+                sent++
+            }
+        }
+        return sent
+    }
 
     override suspend fun open(shopper: Shopper, currency: String?): PricedCart {
         val customer = customers.authenticate(shopper.organizationId, shopper.customerToken)
@@ -163,5 +183,9 @@ class CartService(
         return code
     }
 
-    private companion object { const val MAX_LINES = 50; const val MAX_QUANTITY = 1000 }
+    private companion object {
+        const val MAX_LINES = 50; const val MAX_QUANTITY = 1000
+        val REMINDER_AFTER: Duration = Duration.ofHours(24)
+        val REMINDER_LIMIT: Duration = Duration.ofDays(7)
+    }
 }

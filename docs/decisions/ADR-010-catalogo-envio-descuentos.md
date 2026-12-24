@@ -9,4 +9,4 @@
 - **Reembolso:** siempre completo. El dinero va primero; el estado del pedido decide si se reponen las existencias, una sola vez.
 - **Migración V5:** conserva sin uso las columnas antiguas de `catalog_product` para poder volver a la versión anterior. Tras volver atrás, los productos creados con la versión nueva no tendrían SKU para la antigua, así que solo es seguro antes de crear productos.
 
-**Pendiente:** impuestos por producto (falta el criterio de redondeo del contador y el desglose mixto que acepta Nuvei), precios y publicación por tienda, reembolsos parciales y subida de fotos (hoy son URL https; pueden venir de la biblioteca de StuvGraph).
+**Pendiente:** impuestos por producto (falta el criterio de redondeo del contador y el desglose mixto que acepta Nuvei), precios y publicación por tienda, y cuotas de almacenamiento de fotos. No hay reembolsos parciales (ADR-012).

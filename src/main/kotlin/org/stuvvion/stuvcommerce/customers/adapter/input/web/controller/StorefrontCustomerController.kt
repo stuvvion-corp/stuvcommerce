@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.*
 import org.stuvvion.stuvcommerce.customers.adapter.input.web.dto.request.CustomerAddressRequest
+import org.stuvvion.stuvcommerce.customers.adapter.input.web.dto.request.PasswordResetConfirmRequest
+import org.stuvvion.stuvcommerce.customers.adapter.input.web.dto.request.PasswordResetRequest
 import org.stuvvion.stuvcommerce.customers.adapter.input.web.dto.request.RegisterCustomerRequest
 import org.stuvvion.stuvcommerce.customers.adapter.input.web.dto.request.SignInRequest
 import org.stuvvion.stuvcommerce.customers.adapter.input.web.dto.request.UpdateCustomerRequest
@@ -24,11 +26,19 @@ class StorefrontCustomerController(private val account: CustomerAccount) {
 
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     suspend fun register(auth: Authentication, @Valid @RequestBody body: RegisterCustomerRequest): CustomerSessionResponse =
-        account.register(auth.organizationId(), body.email, body.name, body.phone, body.password).toResponse()
+        account.register(auth.organizationId(), body.email, body.name, body.phone, body.password, body.cartReminders).toResponse()
 
     @PostMapping("/sessions")
     suspend fun signIn(auth: Authentication, @Valid @RequestBody body: SignInRequest): CustomerSessionResponse =
         account.signIn(auth.organizationId(), body.email, body.password).toResponse()
+
+    /** 202 siempre, tenga o no cuenta ese correo. */
+    @PostMapping("/password-resets") @ResponseStatus(HttpStatus.ACCEPTED)
+    suspend fun requestReset(auth: Authentication, @Valid @RequestBody body: PasswordResetRequest) = account.requestPasswordReset(auth.organizationId(), body.email)
+
+    @PostMapping("/password-resets/confirm")
+    suspend fun reset(auth: Authentication, @Valid @RequestBody body: PasswordResetConfirmRequest): CustomerSessionResponse =
+        account.resetPassword(auth.organizationId(), body.email, body.code, body.password).toResponse()
 
     @DeleteMapping("/sessions") @ResponseStatus(HttpStatus.NO_CONTENT)
     suspend fun signOut(auth: Authentication, @RequestHeader(CUSTOMER_TOKEN_HEADER, required = false) token: String?) = account.signOut(auth.organizationId(), token)
@@ -39,7 +49,7 @@ class StorefrontCustomerController(private val account: CustomerAccount) {
 
     @PatchMapping("/me")
     suspend fun update(auth: Authentication, @RequestHeader(CUSTOMER_TOKEN_HEADER, required = false) token: String?, @Valid @RequestBody body: UpdateCustomerRequest): CustomerResponse =
-        account.updateProfile(auth.organizationId(), token, body.name, body.phone).toResponse()
+        account.updateProfile(auth.organizationId(), token, body.name, body.phone, body.cartReminders).toResponse()
 
     @GetMapping("/me/addresses")
     suspend fun addresses(auth: Authentication, @RequestHeader(CUSTOMER_TOKEN_HEADER, required = false) token: String?): List<CustomerAddressResponse> =

@@ -174,8 +174,8 @@ class CommerceFlowIT {
     private val invoices = FakeInvoices()
     private val invoicing = InvoicingService(R2dbcInvoicingRepository(db, jacksonObjectMapper()), invoices, clock)
     private val orders = OrderService(R2dbcOrderRepository(db), notifications, invoicing, tx, clock)
-    private val customers = CustomerService(R2dbcCustomerRepository(db), BcryptPasswordHasher(), tx, clock)
-    private val carts = CartService(R2dbcCartRepository(db), catalog, inventory, customers, stores, tx, clock)
+    private val customers = CustomerService(R2dbcCustomerRepository(db), BcryptPasswordHasher(), tx, clock, notifications)
+    private val carts = CartService(R2dbcCartRepository(db), catalog, inventory, customers, stores, tx, clock, notifications)
     private val paymentRepo = R2dbcPaymentRepository(db)
     private val payments = PaymentService(gateway, paymentRepo, clock)
     private val sagas = R2dbcSagaRepository(db)
@@ -585,6 +585,61 @@ class CommerceFlowIT {
         val quito = shipping.list(org).single()
         assertEquals(1300, checkout.start(direct.copy(shippingRateId = quito.id)).totalCents)
         assertFailsWith<ConflictException> { checkout.start(direct.copy(idempotencyKey = "key-directa-2", address = address.copy(city = "Loja"))) }
+    }
+
+    private suspend fun delivered(kind: MailKind): List<Mail> {
+        mail.sent.clear(); clock.advance(Duration.ofSeconds(1)); notifications.deliverDue(1000)
+        return mail.sent.filter { it.organizationId == org && it.kind == kind }
+    }
+    private fun codeIn(m: Mail) = Regex("(?m)^(?:Código|Code): ([A-Z2-9]{8})$").find(m.content.text)!!.groupValues[1]
+
+    @Test fun `a buyer resets the password with a mailed code that works once and closes other sessions`() = runBlocking<Unit> {
+        val old = register()
+        customers.requestPasswordReset(org, "nadie@example.com")
+        assertEquals(emptyList(), delivered(MailKind.PASSWORD_RESET))
+        customers.requestPasswordReset(org, " Ana@Example.com ")
+        customers.requestPasswordReset(org, "ana@example.com")                       // antes de un minuto no se manda otro
+        val code = codeIn(delivered(MailKind.PASSWORD_RESET).single())
+
+        assertFailsWith<InvalidInputException> { customers.resetPassword(org, "ana@example.com", "AAAAAAAA", "otra-clave-larga") }
+        assertFailsWith<InvalidInputException> { customers.resetPassword(org, "nadie@example.com", code, "otra-clave-larga") }
+        val fresh = customers.resetPassword(org, "ana@example.com", code.lowercase(), "otra-clave-larga")
+        assertEquals("ana@example.com", customers.profile(org, fresh.token).email)
+        assertFailsWith<UnauthenticatedException> { customers.profile(org, old.token) }
+        assertFailsWith<UnauthenticatedException> { customers.signIn(org, "ana@example.com", "una-clave-larga") }
+        customers.signIn(org, "ana@example.com", "otra-clave-larga")
+        assertFailsWith<InvalidInputException> { customers.resetPassword(org, "ana@example.com", code, "tercera-clave-larga") }
+    }
+
+    @Test fun `a reset code dies after five wrong tries or thirty minutes`() = runBlocking<Unit> {
+        register()
+        suspend fun ask(): String { clock.advance(Duration.ofMinutes(2)); customers.requestPasswordReset(org, "ana@example.com"); return codeIn(delivered(MailKind.PASSWORD_RESET).single()) }
+        val first = ask()
+        repeat(5) { assertFailsWith<InvalidInputException> { customers.resetPassword(org, "ana@example.com", "AAAAAAAA", "otra-clave-larga") } }
+        assertFailsWith<InvalidInputException> { customers.resetPassword(org, "ana@example.com", first, "otra-clave-larga") }
+        val second = ask()
+        clock.advance(Duration.ofMinutes(31))
+        assertFailsWith<InvalidInputException> { customers.resetPassword(org, "ana@example.com", second, "otra-clave-larga") }
+    }
+
+    @Test fun `an abandoned cart is reminded once, only if the store and the buyer allow it`() = runBlocking<Unit> {
+        product()
+        val yes = customers.register(org, "ana@example.com", "Ana", null, "una-clave-larga", cartReminders = true)
+        val no = register("otro@example.com")
+        cartWith(shopper = Shopper(org, null, yes.token))
+        cartWith(shopper = Shopper(org, null, no.token))
+        cartWith()                                                                   // invitado: no hay a quién escribir
+        clock.advance(Duration.ofHours(25))
+        carts.remindAbandoned(50)
+        assertEquals(emptyList(), delivered(MailKind.CART_REMINDER))                // la tienda no lo activó
+
+        notifications.save(org, MailSettings(cartReminders = true))
+        carts.remindAbandoned(50)
+        val sent = delivered(MailKind.CART_REMINDER).single()
+        assertEquals("ana@example.com", sent.to)
+        assertTrue("2 × Café CAFE" in sent.content.text)
+        carts.remindAbandoned(50)
+        assertEquals(emptyList(), delivered(MailKind.CART_REMINDER))
     }
 
     companion object {

@@ -19,6 +19,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <header className="site">
                     <Link href="/" className="brand">{store.name}</Link>
                     <form action="/" role="search"><input type="search" name="buscar" placeholder="Buscar productos" aria-label="Buscar productos" /></form>
+                    <Link href="/cuenta" className="cart-link">Mi cuenta</Link>
                     <Link href="/carrito" className="cart-link">Carrito{count > 0 && <span className="count" aria-label={`${count} productos`}>{count}</span>}</Link>
                     {categories.length > 0 && (
                         <nav aria-label="Categorías">{categories.filter((c) => !c.parentId).map((c) => <Link key={c.id} href={`/categoria/${c.slug}`}>{c.name}</Link>)}</nav>

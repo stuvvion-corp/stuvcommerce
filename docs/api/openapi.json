@@ -816,6 +816,60 @@
         }
       }
     },
+    "/store/v1/customers/password-resets": {
+      "post": {
+        "tags": [
+          "storefront-customer-controller"
+        ],
+        "operationId": "requestReset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {}
+          }
+        }
+      }
+    },
+    "/store/v1/customers/password-resets/confirm": {
+      "post": {
+        "tags": [
+          "storefront-customer-controller"
+        ],
+        "operationId": "reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/store/v1/customers/me/addresses": {
       "get": {
         "tags": [
@@ -3529,6 +3583,12 @@
           },
           "merchantEmails": {
             "type": "boolean"
+          },
+          "cartReminders": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -3554,6 +3614,9 @@
             "type": "boolean"
           },
           "merchantEmails": {
+            "type": "boolean"
+          },
+          "cartReminders": {
             "type": "boolean"
           }
         }
@@ -3835,6 +3898,9 @@
             "type": "string",
             "maxLength": 72,
             "minLength": 10
+          },
+          "cartReminders": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3868,6 +3934,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "cartReminders": {
+            "type": "boolean"
           }
         }
       },
@@ -3901,6 +3970,44 @@
           }
         },
         "required": [
+          "email",
+          "password"
+        ]
+      },
+      "PasswordResetRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "PasswordResetConfirmRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 0
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 0
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 72,
+            "minLength": 10
+          }
+        },
+        "required": [
+          "code",
           "email",
           "password"
         ]
@@ -4555,6 +4662,12 @@
             ],
             "maxLength": 26,
             "minLength": 0
+          },
+          "cartReminders": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },

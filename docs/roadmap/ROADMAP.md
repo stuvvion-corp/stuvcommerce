@@ -19,4 +19,4 @@ Cada fase termina con: suite verde, migraciones probadas, OpenAPI actualizado, d
 5. `Idempotency-Key` con hash del cuerpo (R-05).
 
 ## Funciones anunciadas por los planes de Management que **aún no existen** en Commerce
-Carritos abandonados, tarjetas regalo, multimoneda, informes, antifraude, B2B, personalización del checkout, dominios propios, personal/ubicaciones. Hasta implementarlas, los planes no deben prometerlas como disponibles.
+Tarjetas regalo, multimoneda, informes, antifraude, B2B, personalización del checkout, dominios propios, personal/ubicaciones. Hasta implementarlas, los planes no deben prometerlas como disponibles.

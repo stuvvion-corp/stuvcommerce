@@ -5,6 +5,7 @@ import java.time.Duration
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import org.slf4j.LoggerFactory
+import org.stuvvion.stuvcommerce.notifications.api.NoticeLine
 import org.stuvvion.stuvcommerce.notifications.api.NotificationsApi
 import org.stuvvion.stuvcommerce.notifications.api.OrderEvent
 import org.stuvvion.stuvcommerce.notifications.api.OrderNotice
@@ -13,6 +14,7 @@ import org.stuvvion.stuvcommerce.notifications.application.port.output.Delivery
 import org.stuvvion.stuvcommerce.notifications.application.port.output.MailRepository
 import org.stuvvion.stuvcommerce.notifications.application.port.output.MailSender
 import org.stuvvion.stuvcommerce.notifications.domain.model.Mail
+import org.stuvvion.stuvcommerce.notifications.domain.model.MailContent
 import org.stuvvion.stuvcommerce.notifications.domain.model.MailKind
 import org.stuvvion.stuvcommerce.notifications.domain.model.MailSettings
 import org.stuvvion.stuvcommerce.notifications.domain.model.retryDelay
@@ -36,6 +38,24 @@ class NotificationService(private val repo: MailRepository, private val sender: 
 
         if (settings.customerEmails) enqueue(MailKind.valueOf(event.name), notice.customerEmail, settings.contactEmail)
         if (event == OrderEvent.CONFIRMED && settings.merchantEmails && settings.contactEmail != null) enqueue(MailKind.NEW_ORDER, settings.contactEmail, notice.customerEmail)
+    }
+
+    override suspend fun passwordReset(organizationId: UUID, email: String, code: String) {
+        account(organizationId, UUID.randomUUID(), MailKind.PASSWORD_RESET, email) { name, texts -> texts.passwordReset(name, code) }
+    }
+
+    override suspend fun cartReminderOrganizations(): List<UUID> = if (sender.configured) repo.cartReminderOrganizations() else emptyList()
+
+    override suspend fun cartReminder(organizationId: UUID, cartId: UUID, email: String, lines: List<NoticeLine>, currency: String) {
+        account(organizationId, cartId, MailKind.CART_REMINDER, email) { name, texts -> texts.cartReminder(name, lines, currency) }
+    }
+
+    private suspend fun account(organizationId: UUID, reference: UUID, kind: MailKind, to: String, content: (String, MailTexts) -> MailContent) {
+        if (!sender.configured) return
+        val settings = get(organizationId)
+        val store = stores.primary(organizationId)
+        val name = settings.senderName ?: store?.name ?: "StuvCommerce"
+        repo.enqueue(Mail(UUID.randomUUID(), organizationId, reference, kind, to, name, settings.contactEmail, content(name, MailTexts.of(store?.defaultLocale)), 0, clock.instant()))
     }
 
     /** Envía los que tocan. Devuelve cuántos salieron. */

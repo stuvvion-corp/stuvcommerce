@@ -126,6 +126,7 @@ class FakeCartsApi(var snapshot: CartSnapshot = CartSnapshot("USD", listOf(CartL
 }
 
 class FakeCustomersApi : CustomersApi {
+    override suspend fun reminderContact(organizationId: java.util.UUID, customerId: java.util.UUID): org.stuvvion.stuvcommerce.customers.api.CustomerRef? = null
     val sessions = mutableMapOf<String, CustomerRef>()
     val addresses = mutableMapOf<UUID, SavedAddress>()
     override suspend fun authenticate(organizationId: UUID, token: String?): CustomerRef? =

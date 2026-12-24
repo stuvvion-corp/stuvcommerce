@@ -13,12 +13,12 @@ const DISCOUNT_ISSUES: Record<string, string> = {
 };
 const FAILURES: Record<string, string> = { payment_declined: 'Tu banco rechazó el pago. Prueba con otra tarjeta.', out_of_stock: 'Alguien compró la última unidad. Vuelve al carrito y revísalo.' };
 
-type Props = { lines: CartLine[]; initial: Quote; payment: PaymentConfig; countries: string[]; locale: string };
+type Props = { lines: CartLine[]; initial: Quote; payment: PaymentConfig; countries: string[]; locale: string; email?: string };
 
-export function CheckoutForm({ lines, initial, payment, countries, locale }: Props) {
+export function CheckoutForm({ lines, initial, payment, countries, locale, email: accountEmail = '' }: Props) {
     const router = useRouter();
     const [quote, setQuote] = useState(initial);
-    const [email, setEmail] = useState('');
+    const [email, setEmail] = useState(accountEmail);
     const [address, setAddress] = useState({ recipient: '', line1: '', city: '', postalCode: '', country: countries[0] ?? 'EC' });
     const [rate, setRate] = useState<string>();
     const [code, setCode] = useState('');

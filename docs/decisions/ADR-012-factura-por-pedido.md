@@ -9,4 +9,6 @@
 - **Reembolso:** si la factura no se envió, se anula. Si ya se envió, StuvCommerce emite la nota de crédito por el total cuando la factura está autorizada (V8). Las de consumidor final no la admiten y quedan para el comercio. Para poder emitirla se conservan los datos del comprador hasta un año desde la autorización.
 - **Datos personales:** los del comprador se borran al autorizarse o anularse la factura; los de compras no pagadas, a los 30 días.
 
-**Pendiente:** reembolsos parciales (Nuvei no los documenta para Ecuador), IVA distinto por producto, forma de pago real (hoy siempre «19, tarjeta de crédito») y validar el número de cédula o RUC.
+**Sin reembolsos parciales** (decisión del titular, 2026-12-24): una compra se devuelve entera, para no descuadrar cobro, factura y nota de crédito.
+
+**Pendiente:** IVA distinto por producto, forma de pago real (hoy siempre «19, tarjeta de crédito») y validar el número de cédula o RUC.
