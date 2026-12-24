@@ -12,6 +12,8 @@ import org.springframework.r2dbc.core.flow
 import org.stuvvion.stuvcommerce.invoicing.api.BuyerTaxData
 import org.stuvvion.stuvcommerce.invoicing.api.TaxIdType
 import org.stuvvion.stuvcommerce.invoicing.application.port.output.InvoicingRepository
+import org.stuvvion.stuvcommerce.invoicing.domain.model.CreditNote
+import org.stuvvion.stuvcommerce.invoicing.domain.model.CreditStatus
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceDocument
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceRequest
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceStatus
@@ -70,11 +72,15 @@ class R2dbcInvoicingRepository(private val db: DatabaseClient, private val json:
         r.get("request", String::class.java)?.let { json.readValue(it, InvoiceRequest::class.java) },
         r.get("external_id", UUID::class.java), r.get("access_key", String::class.java), r.get("error", String::class.java),
         r.get("credit_note_needed", Boolean::class.javaObjectType)!!, r.get("attempts", Int::class.javaObjectType)!!, r.instant("created_at")!!, r.get("round", Int::class.javaObjectType)!!,
+        CreditNote(
+            r.get("credit_status", String::class.java)?.let(CreditStatus::valueOf), r.get("credit_external_id", UUID::class.java), r.get("credit_access_key", String::class.java),
+            r.get("credit_error", String::class.java), r.get("credit_attempts", Int::class.javaObjectType)!!, r.get("credit_round", Int::class.javaObjectType)!!,
+        ),
     )
 
-    // Un reembolso mientras se enviaba deja la marca de nota de crédito: estas actualizaciones no la tocan.
+    // Un reembolso mientras se enviaba la anuló aquí pero facturación la recibió: queda pendiente la nota de crédito.
     override suspend fun sent(orderId: UUID, externalId: UUID, accessKey: String?, nextAt: Instant) {
-        db.sql("UPDATE invoicing_document SET status = 'SENT', external_id = :e, access_key = :k, error = NULL, attempts = 0, next_attempt_at = :at, updated_at = :at WHERE order_id = :o")
+        db.sql("UPDATE invoicing_document SET status = 'SENT', credit_note_needed = credit_note_needed OR status = 'CANCELLED', external_id = :e, access_key = :k, error = NULL, attempts = 0, next_attempt_at = :at, updated_at = :at WHERE order_id = :o")
             .bind("e", externalId).bindOrNull("k", accessKey, String::class.java).bind("at", nextAt.utc()).bind("o", orderId).fetch().awaitRowsUpdated()
     }
 
@@ -84,8 +90,10 @@ class R2dbcInvoicingRepository(private val db: DatabaseClient, private val json:
     }
 
     override suspend fun close(orderId: UUID, status: InvoiceStatus, error: String?, now: Instant) {
-        val erase = if (status == InvoiceStatus.REJECTED) "" else ", request = NULL"
-        db.sql("UPDATE invoicing_document SET status = :st, error = :e, updated_at = :at$erase WHERE order_id = :o")
+        // Rechazada y ya reembolsada: no hay factura que corregir ni que reintentar.
+        val next = if (status == InvoiceStatus.REJECTED) "CASE WHEN credit_note_needed THEN 'CANCELLED' ELSE :st END" else ":st"
+        val refunded = if (status == InvoiceStatus.REJECTED) ", credit_note_needed = false, request = CASE WHEN credit_note_needed THEN NULL ELSE request END" else ""
+        db.sql("UPDATE invoicing_document SET status = $next, error = :e, updated_at = :at$refunded WHERE order_id = :o")
             .bind("st", status.name).bindOrNull("e", error, String::class.java).bind("at", now.utc()).bind("o", orderId).fetch().awaitRowsUpdated()
     }
 
@@ -96,14 +104,50 @@ class R2dbcInvoicingRepository(private val db: DatabaseClient, private val json:
                 "WHERE org_id = :org AND order_id = :o AND status = 'REJECTED' AND request IS NOT NULL AND NOT credit_note_needed",
         ).bind("at", now.utc()).bind("org", organizationId).bind("o", orderId).fetch().awaitRowsUpdated() == 1L
 
-    /** Sin enviar: se anula y no hay factura. Enviada: hace falta la nota de crédito. Rechazada: ya no se reintenta. */
+    /** Nunca intentada: se anula y no hay factura. Enviada o quizá enviada: hace falta la nota de crédito. Rechazada: ya no se reintenta. */
     override suspend fun refunded(organizationId: UUID, orderId: UUID, now: Instant) {
+        val never = "(status = 'REJECTED' OR (status = 'PENDING' AND attempts = 0))"
         db.sql(
             "UPDATE invoicing_document SET " +
-                "credit_note_needed = status IN ('SENT','AUTHORIZED'), " +
-                "status = CASE WHEN status IN ('PENDING','REJECTED') THEN 'CANCELLED' ELSE status END, " +
-                "request = CASE WHEN status IN ('PENDING','REJECTED') THEN NULL ELSE request END, updated_at = :at " +
+                "credit_note_needed = status IN ('SENT','AUTHORIZED') OR (status = 'PENDING' AND attempts > 0), " +
+                "status = CASE WHEN $never THEN 'CANCELLED' ELSE status END, " +
+                "request = CASE WHEN $never THEN NULL ELSE request END, updated_at = :at " +
                 "WHERE org_id = :org AND order_id = :o",
         ).bind("at", now.utc()).bind("org", organizationId).bind("o", orderId).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun claimDueCreditNotes(limit: Int, now: Instant, lease: Duration): List<InvoiceDocument> =
+        db.sql(
+            "UPDATE invoicing_document SET credit_next_attempt_at = :until WHERE order_id IN (SELECT order_id FROM invoicing_document " +
+                "WHERE credit_note_needed AND status = 'AUTHORIZED' AND (credit_status IS NULL OR credit_status = 'SENT') AND (credit_next_attempt_at IS NULL OR credit_next_attempt_at <= :now) " +
+                "ORDER BY credit_next_attempt_at NULLS FIRST LIMIT :n FOR UPDATE SKIP LOCKED) RETURNING *",
+        ).bind("until", (now + lease).utc()).bind("now", now.utc()).bind("n", limit).map { r, _ -> document(r) }.flow().toList()
+
+    override suspend fun creditSent(orderId: UUID, externalId: UUID, accessKey: String?, nextAt: Instant) {
+        db.sql("UPDATE invoicing_document SET credit_status = 'SENT', credit_external_id = :e, credit_access_key = :k, credit_error = NULL, credit_attempts = 0, credit_next_attempt_at = :at, updated_at = :at WHERE order_id = :o")
+            .bind("e", externalId).bindOrNull("k", accessKey, String::class.java).bind("at", nextAt.utc()).bind("o", orderId).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun creditRetryAt(orderId: UUID, error: String?, at: Instant) {
+        db.sql("UPDATE invoicing_document SET credit_attempts = credit_attempts + 1, credit_error = :e, credit_next_attempt_at = :at WHERE order_id = :o")
+            .bindOrNull("e", error, String::class.java).bind("at", at.utc()).bind("o", orderId).fetch().awaitRowsUpdated()
+    }
+
+    override suspend fun creditClose(orderId: UUID, status: CreditStatus, error: String?, now: Instant) {
+        val erase = if (status == CreditStatus.AUTHORIZED) ", request = NULL" else ""
+        db.sql("UPDATE invoicing_document SET credit_status = :st, credit_error = :e, updated_at = :at$erase WHERE order_id = :o")
+            .bind("st", status.name).bindOrNull("e", error, String::class.java).bind("at", now.utc()).bind("o", orderId).fetch().awaitRowsUpdated()
+    }
+
+    /** Si facturación llegó a crearla, la nueva emisión necesita otra clave. */
+    override suspend fun reopenCredit(organizationId: UUID, orderId: UUID, now: Instant): Boolean =
+        db.sql(
+            "UPDATE invoicing_document SET credit_status = NULL, credit_round = credit_round + CASE WHEN credit_external_id IS NULL THEN 0 ELSE 1 END, credit_external_id = NULL, " +
+                "credit_access_key = NULL, credit_error = NULL, credit_attempts = 0, credit_next_attempt_at = :at, updated_at = :at " +
+                "WHERE org_id = :org AND order_id = :o AND credit_status = 'REJECTED' AND request IS NOT NULL",
+        ).bind("at", now.utc()).bind("org", organizationId).bind("o", orderId).fetch().awaitRowsUpdated() == 1L
+
+    override suspend fun purgeRequests(before: Instant) {
+        db.sql("UPDATE invoicing_document SET request = NULL WHERE status = 'AUTHORIZED' AND request IS NOT NULL AND updated_at < :b").bind("b", before.utc()).fetch().awaitRowsUpdated()
     }
 }

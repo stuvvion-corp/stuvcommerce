@@ -4516,6 +4516,24 @@
           },
           "creditNoteNeeded": {
             "type": "boolean"
+          },
+          "creditNoteStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creditNoteAccessKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creditNoteError": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

@@ -13,6 +13,8 @@ import org.stuvvion.stuvcommerce.invoicing.api.InvoiceOffer
 import org.stuvvion.stuvcommerce.invoicing.api.InvoicingApi
 import org.stuvvion.stuvcommerce.invoicing.api.PaidOrder
 import org.stuvvion.stuvcommerce.invoicing.api.TaxIdType
+import org.stuvvion.stuvcommerce.invoicing.domain.model.CreditStatus
+import org.stuvvion.stuvcommerce.invoicing.domain.model.SupportDocument
 import org.stuvvion.stuvcommerce.invoicing.application.port.input.EmissionPointOption
 import org.stuvvion.stuvcommerce.invoicing.application.port.input.ManageInvoicing
 import org.stuvvion.stuvcommerce.invoicing.application.port.output.Emission
@@ -77,7 +79,7 @@ class InvoicingService(private val repo: InvoicingRepository, private val issuer
         val buyer = repo.takeBuyer(organizationId, order.ref)
         val settings = active(organizationId, order.currency) ?: return
         if (order.totalCents <= 0) return
-        val to = if (buyer == null) InvoiceBuyer("07", "9999999999999", "CONSUMIDOR FINAL", null, order.email)
+        val to = if (buyer == null) InvoiceBuyer(CONSUMER_FINAL, "9999999999999", "CONSUMIDOR FINAL", null, order.email)
         else InvoiceBuyer(buyer.idType.sriCode, buyer.idNumber, buyer.name, buyer.address, order.email)
         val request = InvoiceRequest(LocalDate.now(clock.withZone(ECUADOR)), to, InvoiceLines.of(order, settings.vatPercent), settings.vatPercent, order.totalCents)
         repo.enqueue(organizationId, order.orderId, request, now())
@@ -89,7 +91,9 @@ class InvoicingService(private val repo: InvoicingRepository, private val issuer
     suspend fun processDue(limit: Int): Int {
         if (!issuer.configured) return 0
         repo.purgeBuyers(now().minus(Duration.ofDays(30)))
-        return repo.claimDue(limit, now(), LEASE).count { process(it) }
+        repo.purgeRequests(now().minus(CREDIT_NOTE_WINDOW))
+        val invoices = repo.claimDue(limit, now(), LEASE).count { process(it) }
+        return invoices + repo.claimDueCreditNotes(limit, now(), LEASE).count { processCredit(it) }
     }
 
     private suspend fun process(d: InvoiceDocument): Boolean {
@@ -125,6 +129,62 @@ class InvoicingService(private val repo: InvoicingRepository, private val issuer
             // Una factura con problemas no detiene a las demás.
             return retry(d, "internal: ${e.javaClass.simpleName}")
         }
+    }
+
+    /** Nota de crédito por el total, cuando el pedido reembolsado ya tiene factura autorizada. */
+    private suspend fun processCredit(d: InvoiceDocument): Boolean {
+        try {
+            val result = if (d.credit.externalId != null) issuer.status(d.organizationId, d.credit.externalId) else {
+                val request = d.request ?: return manual(d, "no_data")
+                // El SRI no admite notas de crédito sobre facturas a consumidor final.
+                if (request.buyer.idType == CONSUMER_FINAL) return manual(d, "consumer_final")
+                val support = SupportDocument.fromAccessKey(d.accessKey) ?: return manual(d, "no_access_key")
+                val point = repo.settings(d.organizationId)?.emissionPointId ?: return retryCredit(d, "no_emission_point")
+                issuer.creditNote(d.organizationId, point, "sc-cn-${d.orderId}-${d.credit.round}", LocalDate.ofInstant(clock.instant(), ECUADOR), support, request)
+            }
+            val unsent = d.credit.externalId == null
+            when (result.outcome) {
+                Emission.Outcome.AUTHORIZED -> {
+                    if (unsent) repo.creditSent(d.orderId, result.externalId, result.accessKey, now())
+                    repo.creditClose(d.orderId, CreditStatus.AUTHORIZED, null, now())
+                    return true
+                }
+                Emission.Outcome.REJECTED -> {
+                    if (unsent) repo.creditSent(d.orderId, result.externalId, result.accessKey, now())
+                    return rejectCredit(d, result.error ?: "rejected_by_tax_authority")
+                }
+                Emission.Outcome.IN_PROGRESS -> {
+                    val at = now() + (retryDelay(d.credit.attempts + 1) ?: Duration.ofHours(12))
+                    if (unsent) repo.creditSent(d.orderId, result.externalId, result.accessKey, at) else repo.creditRetryAt(d.orderId, result.error, at)
+                    return false
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InvoicingRefused) {
+            return if (d.credit.externalId == null) rejectCredit(d, e.reason) else retryCredit(d, e.reason)
+        } catch (e: InvoicingUnavailable) {
+            return retryCredit(d, e.reason)
+        } catch (e: Exception) {
+            return retryCredit(d, "internal: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun retryCredit(d: InvoiceDocument, error: String): Boolean {
+        val delay = retryDelay(d.credit.attempts + 1) ?: if (d.credit.externalId == null) return rejectCredit(d, error) else Duration.ofHours(12)
+        repo.creditRetryAt(d.orderId, error.take(500), now() + delay)
+        return false
+    }
+
+    private suspend fun rejectCredit(d: InvoiceDocument, error: String): Boolean {
+        log.warn("credit note not issued org={} order={}", d.organizationId, d.orderId)
+        repo.creditClose(d.orderId, CreditStatus.REJECTED, error.take(500), now())
+        return false
+    }
+
+    private suspend fun manual(d: InvoiceDocument, reason: String): Boolean {
+        repo.creditClose(d.orderId, CreditStatus.MANUAL, reason, now())
+        return false
     }
 
     private suspend fun retry(d: InvoiceDocument, error: String): Boolean {
@@ -168,7 +228,7 @@ class InvoicingService(private val repo: InvoicingRepository, private val issuer
 
     override suspend fun retry(organizationId: UUID, orderId: UUID): InvoiceDocument {
         document(organizationId, orderId)
-        if (!repo.reopen(organizationId, orderId, now())) throw ConflictException("only a rejected invoice can be retried")
+        if (!repo.reopen(organizationId, orderId, now()) && !repo.reopenCredit(organizationId, orderId, now())) throw ConflictException("only a rejected invoice or credit note can be retried")
         return document(organizationId, orderId)
     }
 
@@ -177,6 +237,9 @@ class InvoicingService(private val repo: InvoicingRepository, private val issuer
     private companion object {
         /** Límite del SRI para facturar a consumidor final. */
         const val CONSUMER_FINAL_LIMIT_CENTS = 5_000L
+        const val CONSUMER_FINAL = "07"
+        /** Plazo durante el que se guardan los datos del comprador para poder emitir la nota de crédito. */
+        val CREDIT_NOTE_WINDOW: Duration = Duration.ofDays(365)
         val ECUADOR: ZoneId = ZoneId.of("America/Guayaquil")
         val LEASE: Duration = Duration.ofMinutes(5)
     }

@@ -20,9 +20,25 @@ data class InvoiceLine(val code: String, val description: String, val quantity: 
 /** Lo que se envía a facturación, salvo el punto de emisión (se toma el vigente al enviar). */
 data class InvoiceRequest(val issueDate: LocalDate, val buyer: InvoiceBuyer, val lines: List<InvoiceLine>, val vatPercent: Int, val totalCents: Long)
 
+/** Estado de la nota de crédito; null: aún no enviada (o no hace falta). MANUAL: el comercio la resuelve en Facturación o en el portal del SRI. */
+enum class CreditStatus { SENT, AUTHORIZED, REJECTED, MANUAL }
+
+data class CreditNote(val status: CreditStatus? = null, val externalId: UUID? = null, val accessKey: String? = null, val error: String? = null, val attempts: Int = 0, val round: Int = 0)
+
+/** La factura que la nota de crédito modifica: número 001-001-000000001 y fecha, ambos dentro de la clave de acceso del SRI (49 dígitos). */
+data class SupportDocument(val number: String, val issueDate: LocalDate) {
+    companion object {
+        fun fromAccessKey(key: String?): SupportDocument? {
+            if (key == null || key.length != 49 || !key.all { it.isDigit() }) return null
+            val date = runCatching { LocalDate.of(key.substring(4, 8).toInt(), key.substring(2, 4).toInt(), key.substring(0, 2).toInt()) }.getOrNull() ?: return null
+            return SupportDocument("${key.substring(24, 27)}-${key.substring(27, 30)}-${key.substring(30, 39)}", date)
+        }
+    }
+}
+
 data class InvoiceDocument(
     val orderId: UUID, val organizationId: UUID, val status: InvoiceStatus, val request: InvoiceRequest?,
-    val externalId: UUID?, val accessKey: String?, val error: String?, val creditNoteNeeded: Boolean, val attempts: Int, val createdAt: Instant, val round: Int = 0,
+    val externalId: UUID?, val accessKey: String?, val error: String?, val creditNoteNeeded: Boolean, val attempts: Int, val createdAt: Instant, val round: Int = 0, val credit: CreditNote = CreditNote(),
 )
 
 /** null: se desiste y lo decide el comercio. */
