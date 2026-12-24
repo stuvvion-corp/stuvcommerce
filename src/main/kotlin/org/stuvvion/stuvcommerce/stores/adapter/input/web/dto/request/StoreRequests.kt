@@ -18,4 +18,6 @@ data class UpdateStoreRequest(
     @field:Size(max = 10) val defaultLocale: String?,
     @field:Size(max = 64) val timezone: String?,
     val active: Boolean?,
+    /** Sustituye la lista: `{"EUR": 0.92}` = 0,92 EUR por cada unidad de la moneda de la tienda. */
+    val displayRates: Map<String, java.math.BigDecimal>? = null,
 )

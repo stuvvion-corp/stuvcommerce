@@ -1,6 +1,7 @@
 package org.stuvvion.stuvcommerce.payments.application.service
 
 import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -38,11 +39,17 @@ class PaymentService(private val gateway: PaymentGateway, private val repo: Paym
         }
     }
 
+    override suspend fun recordOffline(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, method: Tender): ChargeResult {
+        val p = repo.insertIfAbsent(organizationId, ref, orderId, amountCents, currency, now())
+        return if (p.status == PaymentStatus.PENDING) settle(p, PaymentStatus.CAPTURED, OFFLINE + method.name, null) else p.asResult()
+    }
+
     override suspend fun refund(organizationId: UUID, ref: UUID): Boolean {
         val p = repo.find(organizationId, ref) ?: return true // nunca se cobró: nada que devolver
         return when (p.status) {
             PaymentStatus.CAPTURED -> {
-                val done = p.amountCents == 0L || gateway.refund(organizationId, p.gatewayRef!!) is GatewayRefundOutcome.Refunded
+                // Lo cobrado en el mostrador se devuelve en mano: aquí solo queda constancia.
+                val done = p.amountCents == 0L || p.gatewayRef!!.startsWith(OFFLINE) || gateway.refund(organizationId, p.gatewayRef!!) is GatewayRefundOutcome.Refunded
                 if (done) repo.transition(organizationId, p.id, PaymentStatus.CAPTURED, PaymentStatus.REFUNDED, p.gatewayRef, null, now())
                 done
             }
@@ -71,6 +78,8 @@ class PaymentService(private val gateway: PaymentGateway, private val repo: Paym
         repo.transition(p.organizationId, p.id, PaymentStatus.PENDING, to, gatewayRef, detail?.take(200), now())
         return repo.findById(p.organizationId, p.id)!!.asResult()
     }
+
+    private companion object { const val OFFLINE = "pos:" }
 
     private fun now(): Instant = clock.instant()
 

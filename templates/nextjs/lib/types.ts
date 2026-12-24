@@ -1,5 +1,6 @@
 export type Image = { url: string; alt: string | null };
-export type StoreInfo = { name: string; currency: string; locale: string };
+/** `displayRates`: unidades de cada moneda por una de `currency`, solo para orientar. Se cobra en `currency`. */
+export type StoreInfo = { name: string; currency: string; locale: string; displayRates?: Record<string, number> };
 export type Product = {
     id: string; slug: string; name: string; brand: string | null; currency: string; priceCents: number; maxPriceCents: number; compareAtCents: number | null;
     image: Image | null; variantCount: number; available: boolean; sku: string | null;
@@ -20,13 +21,14 @@ export type ShippingOption = { id: string; name: string; priceCents: number; min
 export type Quote = {
     currency: string; subtotalCents: number; discountCents: number; discountCode: string | null; discountIssue: string | null; shippingRequired: boolean;
     shippingOptions: ShippingOption[]; shipping: ShippingOption | null; totalCents: number; invoiceOffered?: boolean; billingRequired?: boolean;
+    giftCardCents: number; giftCardIssue: string | null; amountDueCents: number; tradeDiscountPercent: number; creditAvailableCents: number | null; creditDays: number;
 };
 export type Billing = { idType: 'CEDULA' | 'RUC' | 'PASSPORT'; idNumber: string; name: string; address?: string };
 export type Checkout = { id: string; status: 'PROCESSING' | 'ROLLING_BACK' | 'COMPLETED' | 'FAILED' | 'UNDER_REVIEW'; failureReason: string | null; orderId: string | null; totalCents: number | null; currency: string | null };
 export type PaymentConfig = { provider: string; environment: 'stg' | 'prod' | null; clientAppCode: string | null; clientAppKey: string | null };
 export type Address = { recipient: string; line1: string; city: string; postalCode: string; country: string };
-export type QuoteInput = { country?: string; city?: string; shippingRateId?: string; discountCode?: string; customerEmail?: string };
-export type PayInput = { key: string; customerEmail: string; address: Address; paymentToken: string; expectedTotalCents: number; shippingRateId?: string; discountCode?: string; billing?: Billing };
+export type QuoteInput = { country?: string; city?: string; shippingRateId?: string; discountCode?: string; customerEmail?: string; giftCardCode?: string };
+export type PayInput = { key: string; customerEmail: string; address: Address; paymentToken: string; expectedTotalCents: number; shippingRateId?: string; discountCode?: string; billing?: Billing; giftCardCode?: string; onAccount?: boolean };
 export type Customer = { id: string; email: string; name: string; cartReminders: boolean };
 export type CustomerSession = { customer: Customer; token: string; expiresAt: string };
 export type Order = {

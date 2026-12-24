@@ -1,5 +1,7 @@
 package org.stuvvion.stuvcommerce.saga
 
+import org.stuvvion.stuvcommerce.support.NoTrade
+import org.stuvvion.stuvcommerce.support.NoGiftCards
 import org.stuvvion.stuvcommerce.invoicing.api.BuyerTaxData
 import org.stuvvion.stuvcommerce.invoicing.api.InvoiceOffer
 import org.stuvvion.stuvcommerce.invoicing.api.InvoicingApi
@@ -65,7 +67,7 @@ class CheckoutServiceTest {
         repo, SagaStep.entries.map { ScriptedHandler(it, calls) }, RecordingOutbox(), ImmediateTx(), clock,
         RetryPolicy(3, Duration.ofSeconds(2), Duration.ofSeconds(30)), Duration.ofSeconds(60),
     )
-    private val service = CheckoutService(repo, orchestrator, gate, orders, payments, carts, customers, catalog, promotions, CheckoutPricer(shipping, promotions), NoInvoicing, ImmediateTx(), clock)
+    private val service = CheckoutService(repo, orchestrator, gate, orders, payments, carts, customers, catalog, promotions, CheckoutPricer(shipping, promotions, NoGiftCards), NoInvoicing, ImmediateTx(), clock, NoGiftCards, NoTrade)
 
     private fun cmd(key: String = "idem-key-0001", qty: Int = 1) = CheckoutCommand(
         ORG, key, "buyer@example.com", "USD", listOf(LineRequest("SKU-1", qty)), SagaAddress("N", "L1", "C", "P", "ES"), "tok_ok",

@@ -3,6 +3,7 @@ package org.stuvvion.stuvcommerce.orders.domain.model
 import java.time.Instant
 import java.util.UUID
 import org.stuvvion.stuvcommerce.orders.api.OrderCharges
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 
 enum class OrderStatus { PENDING, CONFIRMED, CANCELLED, REFUNDED }
 
@@ -14,6 +15,8 @@ data class Order(
     /** Solo si compró con la sesión iniciada. */
     val customerId: UUID? = null,
     val charges: OrderCharges = OrderCharges(),
+    /** Venta de mostrador: cómo se cobró. */
+    val tender: Tender? = null,
 ) {
     val subtotalCents: Long get() = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) }
 }

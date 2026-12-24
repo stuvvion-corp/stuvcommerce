@@ -73,6 +73,7 @@ class R2dbcCustomerRepository(private val db: DatabaseClient) : CustomerReposito
         ).bind("at", now.utc()).bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
         if (n != 1L) return false
         db.sql("DELETE FROM customers_address WHERE org_id = :org AND customer_id = :id").bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
+        db.sql("UPDATE customers_trade SET company_name = '', credit_days = 0 WHERE org_id = :org AND customer_id = :id").bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
         db.sql("DELETE FROM customers_password_reset WHERE org_id = :org AND customer_id = :id").bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
         db.sql("UPDATE customers_session SET revoked_at = :at WHERE org_id = :org AND customer_id = :id AND revoked_at IS NULL")
             .bind("at", now.utc()).bind("org", org).bind("id", id).fetch().awaitRowsUpdated()

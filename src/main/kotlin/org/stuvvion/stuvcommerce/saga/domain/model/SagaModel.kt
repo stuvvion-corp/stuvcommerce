@@ -2,6 +2,7 @@ package org.stuvvion.stuvcommerce.saga.domain.model
 
 import org.stuvvion.stuvcommerce.shared.domain.spreadDiscount
 import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -16,10 +17,20 @@ enum class SagaStep { RESERVE_STOCK, CREATE_ORDER, CHARGE_PAYMENT, CREATE_SHIPME
 /** Nombre y precio quedan congelados al iniciar la compra: lo que se cobra es lo que el comprador vio. */
 data class SagaLine(val sku: String, val quantity: Int, val name: String, val unitCents: Long, val vatPercent: Int? = null)
 
-data class SagaTotals(val discountCents: Long, val discountCode: String?, val shippingCents: Long, val shippingMethod: String?) {
+data class SagaTotals(val discountCents: Long, val discountCode: String?, val shippingCents: Long, val shippingMethod: String?, val giftCardCents: Long = 0) {
     fun totalOf(lines: List<SagaLine>): Long = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) } - discountCents + shippingCents
 
-    /** Lo que se cobra, separado por tarifa de IVA; el envío va con la de la tienda. */
+    /** Lo que queda por cobrar después de la tarjeta regalo, que es una forma de pago y no rebaja la venta. */
+    fun dueOf(lines: List<SagaLine>): Long = totalOf(lines) - giftCardCents
+
+    /** La parte de [dueOf] por tarifa de IVA, repartiendo la tarjeta regalo en proporción. */
+    fun taxedDue(lines: List<SagaLine>): List<TaxedAmount> {
+        val all = taxed(lines)
+        val paid = spreadDiscount(giftCardCents, all.map { it.grossCents })
+        return all.mapIndexed { i, t -> t.copy(grossCents = t.grossCents - paid[i]) }
+    }
+
+    /** Lo que se vende, separado por tarifa de IVA; el envío va con la de la tienda. */
     fun taxed(lines: List<SagaLine>): List<TaxedAmount> {
         val amounts = lines.map { Math.multiplyExact(it.unitCents, it.quantity.toLong()) }
         val discounts = spreadDiscount(discountCents, amounts)
@@ -52,6 +63,8 @@ data class SagaState(
     /** Comprador con sesión iniciada; null si compró como invitado. */
     val customerId: UUID? = null,
     val totals: SagaTotals = SagaTotals.NONE,
+    /** Venta de mostrador: cómo se cobró. */
+    val tender: Tender? = null,
 )
 
 sealed interface StepResult {

@@ -74,6 +74,15 @@ class StoreServiceTest {
         assertEquals(0, repo.rows.size)
     }
 
+    @Test fun `display currencies are checked and dropped when the store currency changes`() = runTest {
+        val s = service.create(ORG, input())
+        fun rates(vararg r: Pair<String, String>) = StoreChanges(null, null, null, null, null, r.associate { it.first to it.second.toBigDecimal() })
+        assertEquals(mapOf("EUR" to "0.92".toBigDecimal()), service.update(ORG, s.id, rates("eur" to "0.920")).displayRates)
+        assertFailsWith<InvalidInputException> { service.update(ORG, s.id, rates("USD" to "1")) }
+        assertFailsWith<InvalidInputException> { service.update(ORG, s.id, rates("EUR" to "0")) }
+        assertEquals(emptyMap(), service.update(ORG, s.id, StoreChanges(null, "EUR", null, null, null)).displayRates)
+    }
+
     @Test fun `the subscription limits the number of stores`() = runTest {
         ent = ent.copy(storeLimit = 1)
         service.create(ORG, input("one"))

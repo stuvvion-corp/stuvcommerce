@@ -20,6 +20,10 @@ data class QuoteResponse(
     val shippingOptions: List<ShippingOptionResponse>, val shipping: ShippingOptionResponse?, val totalCents: Long,
     /** La tienda emite factura; `billingRequired`: hay que enviar `billing` al pagar. */
     val invoiceOffered: Boolean, val billingRequired: Boolean,
+    /** Con `giftCardCode`: `giftCardCents` lo paga la tarjeta y `amountDueCents` se cobra con el otro medio. */
+    val giftCardCents: Long, val giftCardIssue: String?, val amountDueCents: Long,
+    /** Cliente de empresa: descuento aplicado, cupo de crédito disponible (null = no compra a crédito) y plazo. */
+    val tradeDiscountPercent: Int, val creditAvailableCents: Long?, val creditDays: Int,
 )
 private fun ShippingOption.toResponse() = ShippingOptionResponse(id, name, priceCents, minDays, maxDays)
-fun CheckoutQuote.toResponse() = QuoteResponse(currency, subtotalCents, discountCents, discountCode, discountIssue?.name, shippingRequired, shippingOptions.map { it.toResponse() }, shipping?.toResponse(), totalCents, invoiceOffered, billingRequired)
+fun CheckoutQuote.toResponse() = QuoteResponse(currency, subtotalCents, discountCents, discountCode, discountIssue?.name, shippingRequired, shippingOptions.map { it.toResponse() }, shipping?.toResponse(), totalCents, invoiceOffered, billingRequired, giftCardCents, giftCardIssue?.name, amountDueCents, tradeDiscountPercent, creditAvailableCents, creditDays)

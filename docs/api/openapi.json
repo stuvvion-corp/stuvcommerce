@@ -596,6 +596,47 @@
         }
       }
     },
+    "/api/v1/admin/gift-cards/{id}/status": {
+      "put": {
+        "tags": [
+          "admin-gift-card-controller"
+        ],
+        "operationId": "status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftCardStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftCardResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/discounts/{id}": {
       "put": {
         "tags": [
@@ -630,6 +671,76 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/DiscountResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/customers/{id}/trade": {
+      "get": {
+        "tags": [
+          "admin-trade-controller"
+        ],
+        "operationId": "statement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeStatementResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-trade-controller"
+        ],
+        "operationId": "save_3",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradeAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeStatementResponse"
                 }
               }
             }
@@ -1417,6 +1528,76 @@
         }
       }
     },
+    "/api/v1/admin/pos/sales": {
+      "post": {
+        "tags": [
+          "admin-pos-controller"
+        ],
+        "operationId": "sell",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosSaleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/pos/quote": {
+      "post": {
+        "tags": [
+          "admin-pos-controller"
+        ],
+        "operationId": "quote_1",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosQuoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/photos": {
       "post": {
         "tags": [
@@ -1549,12 +1730,63 @@
         }
       }
     },
+    "/api/v1/admin/gift-cards": {
+      "get": {
+        "tags": [
+          "admin-gift-card-controller"
+        ],
+        "operationId": "list_4",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GiftCardResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-gift-card-controller"
+        ],
+        "operationId": "issue",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueGiftCardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftCardResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/discounts": {
       "get": {
         "tags": [
           "admin-discount-controller"
         ],
-        "operationId": "list_4",
+        "operationId": "list_5",
         "responses": {
           "200": {
             "description": "OK",
@@ -1600,6 +1832,37 @@
         }
       }
     },
+    "/api/v1/admin/customers/charges/{ref}/settle": {
+      "post": {
+        "tags": [
+          "admin-trade-controller"
+        ],
+        "operationId": "settle",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChargeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/checkouts/{id}/resume": {
       "post": {
         "tags": [
@@ -1636,7 +1899,7 @@
         "tags": [
           "admin-category-controller"
         ],
-        "operationId": "list_5",
+        "operationId": "list_6",
         "responses": {
           "200": {
             "description": "OK",
@@ -1938,7 +2201,7 @@
         "tags": [
           "storefront-catalog-controller"
         ],
-        "operationId": "list_6",
+        "operationId": "list_7",
         "parameters": [
           {
             "name": "query",
@@ -2073,7 +2336,7 @@
         "tags": [
           "storefront-orders-controller"
         ],
-        "operationId": "list_7",
+        "operationId": "list_8",
         "parameters": [
           {
             "name": "X-Customer-Token",
@@ -2329,7 +2592,7 @@
         "tags": [
           "admin-payment-controller"
         ],
-        "operationId": "list_8",
+        "operationId": "list_9",
         "parameters": [
           {
             "name": "status",
@@ -2385,7 +2648,7 @@
         "tags": [
           "admin-orders-controller"
         ],
-        "operationId": "list_9",
+        "operationId": "list_10",
         "parameters": [
           {
             "name": "limit",
@@ -2606,7 +2869,7 @@
         "tags": [
           "admin-customer-controller"
         ],
-        "operationId": "list_10",
+        "operationId": "list_11",
         "parameters": [
           {
             "name": "limit",
@@ -3560,6 +3823,16 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "giftCardCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tender": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -3717,6 +3990,63 @@
           }
         }
       },
+      "GiftCardStatusRequest": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GiftCardResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codeLast4": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "initialCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "balanceCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DiscountRequest": {
         "type": "object",
         "properties": {
@@ -3855,6 +4185,115 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TradeAccountRequest": {
+        "type": "object",
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "discountPercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "creditDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "creditLimitCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AccountChargeResponse": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "releasedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "TradeAccountResponse": {
+        "type": "object",
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "discountPercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "creditDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "creditLimitCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TradeStatementResponse": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TradeAccountResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owedCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountChargeResponse"
+            }
           }
         }
       },
@@ -4213,6 +4652,14 @@
                 "type": "null"
               }
             ]
+          },
+          "giftCardCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "minLength": 0
           }
         },
         "required": [
@@ -4313,6 +4760,14 @@
             ],
             "maxLength": 254,
             "minLength": 0
+          },
+          "giftCardCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "minLength": 0
           }
         }
       },
@@ -4370,6 +4825,35 @@
           },
           "billingRequired": {
             "type": "boolean"
+          },
+          "giftCardCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "giftCardIssue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amountDueCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tradeDiscountPercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "creditAvailableCents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "creditDays": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -4466,6 +4950,17 @@
                 "type": "null"
               }
             ]
+          },
+          "giftCardCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "minLength": 0
+          },
+          "onAccount": {
+            "type": "boolean"
           }
         }
       },
@@ -4538,6 +5033,12 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "displayRates": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
           }
         }
       },
@@ -4582,6 +5083,110 @@
             "type": "string"
           }
         }
+      },
+      "PosSaleRequest": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutLineRequest"
+            },
+            "maxItems": 50,
+            "minItems": 0
+          },
+          "tender": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "CARD_TERMINAL",
+              "TRANSFER",
+              "ACCOUNT"
+            ]
+          },
+          "expectedTotalCents": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "customerEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 254,
+            "minLength": 0
+          },
+          "billing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BillingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discountCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "minLength": 0
+          },
+          "giftCardCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "lines"
+        ]
+      },
+      "PosQuoteRequest": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutLineRequest"
+            },
+            "maxItems": 50,
+            "minItems": 0
+          },
+          "customerEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 254,
+            "minLength": 0
+          },
+          "discountCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "minLength": 0
+          },
+          "giftCardCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "lines"
+        ]
       },
       "UploadedPhotoResponse": {
         "type": "object",
@@ -4699,6 +5304,31 @@
           }
         }
       },
+      "IssueGiftCardRequest": {
+        "type": "object",
+        "properties": {
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "UpdateCustomerRequest": {
         "type": "object",
         "properties": {
@@ -4766,6 +5396,15 @@
               "boolean",
               "null"
             ]
+          },
+          "displayRates": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "number"
+            }
           }
         }
       },
@@ -4799,6 +5438,12 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "displayRates": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
           }
         }
       },

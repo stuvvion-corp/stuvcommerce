@@ -10,4 +10,5 @@ interface StoreDirectory {
     suspend fun primary(organizationId: UUID): StoreRef?
 }
 
-data class StoreRef(val id: UUID, val code: String, val name: String, val active: Boolean, val defaultCurrency: String, val defaultLocale: String, val timezone: String)
+data class StoreRef(val id: UUID, val code: String, val name: String, val active: Boolean, val defaultCurrency: String, val defaultLocale: String, val timezone: String, val displayRates: Map<String, java.math.BigDecimal> = emptyMap(),
+)

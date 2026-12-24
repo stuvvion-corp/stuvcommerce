@@ -1,5 +1,7 @@
 package org.stuvvion.stuvcommerce.stores.application.service
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Clock
 import java.time.DateTimeException
 import java.time.ZoneId
@@ -65,6 +67,8 @@ class StoreService(
             timezone = changes.timezone?.let(::zone) ?: cur.timezone,
             status = changes.active?.let { if (it) StoreStatus.ACTIVE else StoreStatus.INACTIVE } ?: cur.status,
         )
+        // Las tasas son respecto a la moneda de la tienda: al cambiarla dejan de valer.
+            .let { n -> n.copy(displayRates = changes.displayRates?.let { rates(it, n.defaultCurrency) } ?: if (n.defaultCurrency != cur.defaultCurrency) emptyMap() else cur.displayRates) }
         if (next == cur) return@inTransaction cur
         val saved = next.copy(updatedAt = now())
         repo.update(saved)
@@ -78,13 +82,22 @@ class StoreService(
 
     override suspend fun find(organizationId: UUID, storeId: UUID): StoreRef? = repo.find(organizationId, storeId)?.toRef()
     override suspend fun primary(organizationId: UUID): StoreRef? = repo.list(organizationId).firstOrNull { it.active }?.toRef()
-    private fun Store.toRef() = StoreRef(id, code, name, active, defaultCurrency.code, defaultLocale, timezone)
+    private fun Store.toRef() = StoreRef(id, code, name, active, defaultCurrency.code, defaultLocale, timezone, displayRates)
 
     /** PostgreSQL guarda microsegundos: se trunca aquí para que lo devuelto sea exactamente lo persistido. */
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MICROS)
     private fun code(v: String) = v.trim().lowercase().also { if (!CODE.matches(it)) throw InvalidInputException("code must be 2-40 characters: a-z, 0-9 and '-'") }
     private fun name(v: String) = v.trim().also { if (it.isEmpty() || it.length > 120) throw InvalidInputException("name must be 1-120 characters") }
     private fun currency(v: String) = try { Currency(v.trim().uppercase()) } catch (e: IllegalArgumentException) { throw InvalidInputException(e.message ?: "invalid currency") }
+    private fun rates(input: Map<String, BigDecimal>, base: Currency): Map<String, BigDecimal> {
+        if (input.size > 10) throw InvalidInputException("at most 10 display currencies")
+        return input.entries.associate { (code, rate) ->
+            val c = currency(code)
+            if (c == base) throw InvalidInputException("${c.code} is already the store currency")
+            if (rate <= BigDecimal.ZERO || rate > MAX_RATE) throw InvalidInputException("invalid rate for ${c.code}")
+            c.code to rate.setScale(6, RoundingMode.HALF_UP).stripTrailingZeros().also { if (it.signum() == 0) throw InvalidInputException("invalid rate for ${c.code}") }
+        }.toSortedMap()
+    }
     private fun locale(v: String) = v.trim().also { if (!LOCALE.matches(it)) throw InvalidInputException("locale must look like 'es' or 'es-EC'") }
     private fun zone(v: String) = v.trim().also {
         try { ZoneId.of(it) } catch (e: DateTimeException) { throw InvalidInputException("unknown timezone") }
@@ -95,6 +108,7 @@ class StoreService(
         """{"storeId":"${s.id}","code":"${s.code}","status":"${s.status}","currency":"${s.defaultCurrency.code}","locale":"${s.defaultLocale}"}"""
 
     private companion object {
+        val MAX_RATE = BigDecimal(1_000_000)
         val CODE = Regex("^[a-z0-9][a-z0-9-]{1,39}$")
         val LOCALE = Regex("^[a-z]{2,3}(-[A-Z]{2})?$")
     }

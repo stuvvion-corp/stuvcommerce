@@ -82,6 +82,7 @@ class MailTexts private constructor(private val english: Boolean, private val lo
         if (n.discountCents > 0) add(listOfNotNull(s("Descuento", "Discount"), n.discountCode).joinToString(" ") to "−" + money(n.discountCents, n.currency))
         n.shippingMethod?.let { add("${s("Envío", "Shipping")}: $it" to money(n.shippingCents, n.currency)) }
         add("Total" to money(n.totalCents, n.currency))
+        if (n.giftCardCents > 0) add(s("Pagado con tarjeta regalo", "Paid by gift card") to money(n.giftCardCents, n.currency))
     }
 
     private fun money(cents: Long, currency: String): String {

@@ -1,5 +1,8 @@
 package org.stuvvion.stuvcommerce.support
 
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardBalance
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardIssue
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardsApi
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -102,7 +105,7 @@ class ScriptedHandler(override val step: SagaStep, private val calls: MutableLis
 
 class FakeOrdersApi : OrdersApi {
     var count = 0L
-    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
+    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges, tender: org.stuvvion.stuvcommerce.shared.domain.Tender?) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
     override suspend fun summary(organizationId: UUID, ref: UUID): OrderSummary? = null
     override suspend fun confirm(organizationId: UUID, ref: UUID) {}
     override suspend fun cancel(organizationId: UUID, ref: UUID, reason: String) {}
@@ -113,6 +116,7 @@ class FakePaymentsApi : PaymentsApi {
     var ready = true
     override suspend fun ready(organizationId: UUID) = ready
     override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String, taxed: List<org.stuvvion.stuvcommerce.shared.domain.TaxedAmount>): ChargeResult = ChargeResult.Captured("t")
+    override suspend fun recordOffline(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, method: org.stuvvion.stuvcommerce.shared.domain.Tender): ChargeResult = ChargeResult.Captured("pos")
     override suspend fun refund(organizationId: UUID, ref: UUID) = true
 }
 
@@ -163,3 +167,15 @@ fun newSaga(clock: Clock, id: UUID = UUID.randomUUID(), key: String = "idem-key-
     id, ORG, key, SagaStatus.RUNNING, 0, 0, clock.instant(), null, null, "a@b.co", "USD", "tok_ok",
     SagaAddress("N", "L1", "C", "P", "ES"), listOf(SagaLine("SKU-1", 2, "Café", 1000)), 0, clock.instant(), clock.instant(),
 )
+
+object NoGiftCards : GiftCardsApi {
+    override suspend fun balance(organizationId: UUID, code: String, currency: String) = GiftCardBalance.Rejected(GiftCardIssue.UNKNOWN)
+    override suspend fun redeem(organizationId: UUID, ref: UUID, code: String, currency: String, amountCents: Long) = error("no gift cards here")
+    override suspend fun release(organizationId: UUID, ref: UUID) = Unit
+}
+
+object NoTrade : org.stuvvion.stuvcommerce.customers.api.TradeApi {
+    override suspend fun terms(organizationId: UUID, customerId: UUID): org.stuvvion.stuvcommerce.customers.api.TradeTerms? = null
+    override suspend fun charge(organizationId: UUID, ref: UUID, customerId: UUID, currency: String, amountCents: Long) = error("no trade accounts here")
+    override suspend fun release(organizationId: UUID, ref: UUID) = Unit
+}

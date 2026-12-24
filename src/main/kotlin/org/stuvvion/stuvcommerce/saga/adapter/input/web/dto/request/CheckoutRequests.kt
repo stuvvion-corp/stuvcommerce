@@ -23,6 +23,9 @@ data class CartCheckoutRequest(
     val shippingRateId: java.util.UUID? = null,
     @field:Size(max = 40) val discountCode: String? = null,
     @field:Valid val billing: BillingRequest? = null,
+    @field:Size(max = 40) val giftCardCode: String? = null,
+    /** Con sesión de un cliente de empresa: comprar a crédito, sin `paymentToken`. */
+    val onAccount: Boolean = false,
 )
 
 /** Datos para la factura. Sin ellos se factura a consumidor final, que solo vale hasta USD 50. */
@@ -55,10 +58,11 @@ data class CheckoutRequest(
     val shippingRateId: java.util.UUID? = null,
     @field:Size(max = 40) val discountCode: String? = null,
     @field:Valid val billing: BillingRequest? = null,
+    @field:Size(max = 40) val giftCardCode: String? = null,
 )
 
 /** Todo es opcional: sin `country` no se calculan envíos. `customerEmail` permite comprobar los códigos de un solo uso por cliente. */
 data class QuoteRequest(
     @field:Size(min = 2, max = 2) val country: String? = null, @field:Size(max = 200) val city: String? = null, val shippingRateId: java.util.UUID? = null,
-    @field:Size(max = 40) val discountCode: String? = null, @field:Size(max = 254) val customerEmail: String? = null,
+    @field:Size(max = 40) val discountCode: String? = null, @field:Size(max = 254) val customerEmail: String? = null, @field:Size(max = 40) val giftCardCode: String? = null,
 )
