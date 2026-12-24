@@ -2283,6 +2283,47 @@
         }
       }
     },
+    "/api/v1/admin/reports/sales": {
+      "get": {
+        "tags": [
+          "admin-sales-report-controller"
+        ],
+        "operationId": "sales",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 30
+            }
+          },
+          {
+            "name": "zone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "America/Guayaquil"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/payments": {
       "get": {
         "tags": [
@@ -5018,6 +5059,100 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "CurrencySales": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "salesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundedOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundedCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "byDay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DaySales"
+            }
+          },
+          "topProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSales"
+            }
+          }
+        }
+      },
+      "DaySales": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "salesCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ProductSales": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SalesReport": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencySales"
+            }
           }
         }
       },

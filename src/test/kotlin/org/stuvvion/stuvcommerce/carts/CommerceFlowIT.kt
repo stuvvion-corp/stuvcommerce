@@ -642,6 +642,21 @@ class CommerceFlowIT {
         assertEquals(emptyList(), delivered(MailKind.CART_REMINDER))
     }
 
+    @Test fun `the sales report adds confirmed orders by day and product and keeps refunds apart`() = runBlocking<Unit> {
+        product()
+        checkout.startFromCart(buy(cartWith()))
+        val refunded = checkout.startFromCart(buy(cartWith(1), total = 1000)).orderId!!
+        fulfillment.refund(org, refunded, restock = false)
+        val report = orders.salesReport(org, 7, "America/Guayaquil")
+        val usd = report.currencies.single()
+        assertEquals(listOf(1L, 2000L, 1L, 1000L), listOf(usd.orders, usd.salesCents, usd.refundedOrders, usd.refundedCents))
+        assertEquals(7, usd.byDay.size)
+        assertEquals(2000, usd.byDay.sumOf { it.salesCents })
+        assertEquals(listOf("CAFE" to 2L), usd.topProducts.map { it.sku to it.quantity })
+        assertEquals(emptyList(), orders.salesReport(UUID.randomUUID(), 7, "America/Guayaquil").currencies)
+        assertFailsWith<InvalidInputException> { orders.salesReport(org, 7, "Marte/Olimpo") }
+    }
+
     companion object {
         /** Clave de acceso con fecha 23/12/2026 y número 001-001-000000007. */
         val KEY = "23122026" + "01" + "1790012345001" + "1" + "001001" + "000000007" + "12345678" + "1" + "1"

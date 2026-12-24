@@ -1,5 +1,11 @@
 package org.stuvvion.stuvcommerce.orders.application.service
 
+import org.stuvvion.stuvcommerce.orders.domain.model.SalesReport
+import org.stuvvion.stuvcommerce.orders.domain.model.DaySales
+import org.stuvvion.stuvcommerce.orders.domain.model.CurrencySales
+import org.stuvvion.stuvcommerce.shared.domain.InvalidInputException
+import java.time.ZoneId
+import java.time.LocalDate
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -19,6 +25,26 @@ import org.stuvvion.stuvcommerce.shared.application.port.output.TransactionRunne
 import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
 
 class OrderService(private val repo: OrderRepository, private val notifications: NotificationsApi, private val invoicing: InvoicingApi, private val tx: TransactionRunner, private val clock: Clock) : OrdersApi, QueryOrders {
+
+    override suspend fun salesReport(organizationId: UUID, days: Int, zone: String): SalesReport {
+        if (days !in 1..366) throw InvalidInputException("days must be between 1 and 366")
+        val id = runCatching { ZoneId.of(zone) }.getOrNull()?.takeIf { it.id in ZoneId.getAvailableZoneIds() } ?: throw InvalidInputException("unknown time zone")
+        val today = LocalDate.now(clock.withZone(id))
+        val from = today.minusDays(days - 1L)
+        val since = from.atStartOfDay(id).toInstant()
+        val currencies = repo.salesByDay(organizationId, since, id.id).groupBy { it.currency }.toSortedMap().map { (currency, rows) ->
+            val sold = rows.filter { it.status == OrderStatus.CONFIRMED }
+            val refunded = rows.filter { it.status == OrderStatus.REFUNDED }
+            val byDay = sold.associateBy { it.date }
+            CurrencySales(
+                currency, sold.sumOf { it.orders }, sold.sumOf { it.totalCents }, refunded.sumOf { it.orders }, refunded.sumOf { it.totalCents },
+                // Los días sin ventas también salen, en cero.
+                (0 until days).map { from.plusDays(it.toLong()) }.map { DaySales(it, byDay[it]?.orders ?: 0, byDay[it]?.totalCents ?: 0) },
+                repo.topProducts(organizationId, since, currency, 10),
+            )
+        }
+        return SalesReport(from, today, id.id, currencies)
+    }
 
     override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges): OrderSummary {
         val now = clock.instant()
