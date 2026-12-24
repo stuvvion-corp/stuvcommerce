@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.stores.domain.model
 
+import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
 import org.stuvvion.stuvcommerce.shared.domain.Currency
@@ -21,6 +22,8 @@ data class Store(
     val timezone: String,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** Unidades de cada moneda por una de [defaultCurrency]: solo para mostrar precios orientativos. */
+    val displayRates: Map<String, BigDecimal> = emptyMap(),
 ) {
     val active: Boolean get() = status == StoreStatus.ACTIVE
 }

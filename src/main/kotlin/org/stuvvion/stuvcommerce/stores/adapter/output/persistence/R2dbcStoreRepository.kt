@@ -1,6 +1,7 @@
 package org.stuvvion.stuvcommerce.stores.adapter.output.persistence
 
 import io.r2dbc.spi.Readable
+import java.math.BigDecimal
 import java.util.UUID
 import kotlinx.coroutines.flow.toList
 import org.springframework.dao.DuplicateKeyException
@@ -30,9 +31,9 @@ class R2dbcStoreRepository(private val db: DatabaseClient) : StoreRepository {
     } catch (e: DuplicateKeyException) { false }
 
     override suspend fun update(s: Store) {
-        db.sql("UPDATE store_store SET name = :name, status = :status, default_currency = :cur, default_locale = :loc, timezone = :tz, updated_at = :u WHERE org_id = :org AND id = :id")
+        db.sql("UPDATE store_store SET name = :name, status = :status, default_currency = :cur, default_locale = :loc, timezone = :tz, display_rates = :rates, updated_at = :u WHERE org_id = :org AND id = :id")
             .bind("name", s.name).bind("status", s.status.name).bind("cur", s.defaultCurrency.code).bind("loc", s.defaultLocale).bind("tz", s.timezone)
-            .bind("u", s.updatedAt.utc()).bind("org", s.organizationId).bind("id", s.id).fetch().awaitRowsUpdated()
+            .bind("u", s.updatedAt.utc()).bind("rates", s.displayRates.entries.joinToString(",") { "${it.key}:${it.value.toPlainString()}" }).bind("org", s.organizationId).bind("id", s.id).fetch().awaitRowsUpdated()
     }
 
     override suspend fun find(organizationId: UUID, id: UUID): Store? =
@@ -48,5 +49,6 @@ class R2dbcStoreRepository(private val db: DatabaseClient) : StoreRepository {
         get("id", UUID::class.java)!!, get("org_id", UUID::class.java)!!, get("code", String::class.java)!!, get("name", String::class.java)!!,
         StoreStatus.valueOf(get("status", String::class.java)!!), Currency(get("default_currency", String::class.java)!!.trim()),
         get("default_locale", String::class.java)!!, get("timezone", String::class.java)!!, instant("created_at")!!, instant("updated_at")!!,
+        get("display_rates", String::class.java)!!.split(",").filter { it.isNotEmpty() }.associate { it.substringBefore(":") to BigDecimal(it.substringAfter(":")) },
     )
 }

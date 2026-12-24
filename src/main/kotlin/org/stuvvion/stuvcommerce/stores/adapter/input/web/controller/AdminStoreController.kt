@@ -34,6 +34,6 @@ class AdminStoreController(private val stores: ManageStores) {
     @PatchMapping("/{id}")
     suspend fun update(auth: Authentication, @PathVariable id: UUID, @Valid @RequestBody body: UpdateStoreRequest): StoreResponse {
         auth.requireOwner()
-        return stores.update(auth.organizationId(), id, StoreChanges(body.name, body.defaultCurrency, body.defaultLocale, body.timezone, body.active)).toResponse()
+        return stores.update(auth.organizationId(), id, StoreChanges(body.name, body.defaultCurrency, body.defaultLocale, body.timezone, body.active, body.displayRates)).toResponse()
     }
 }

@@ -4,7 +4,7 @@ import java.util.UUID
 import org.stuvvion.stuvcommerce.stores.domain.model.Store
 
 data class NewStore(val code: String, val name: String, val defaultCurrency: String, val defaultLocale: String, val timezone: String)
-data class StoreChanges(val name: String?, val defaultCurrency: String?, val defaultLocale: String?, val timezone: String?, val active: Boolean?)
+data class StoreChanges(val name: String?, val defaultCurrency: String?, val defaultLocale: String?, val timezone: String?, val active: Boolean?, val displayRates: Map<String, java.math.BigDecimal>? = null)
 
 interface ManageStores {
     suspend fun create(organizationId: UUID, input: NewStore): Store

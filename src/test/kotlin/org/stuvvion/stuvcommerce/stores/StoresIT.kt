@@ -71,7 +71,7 @@ class StoresIT {
 
     @Test fun `updates are persisted with an event in the same transaction`() = runBlocking<Unit> {
         val s = stores.create(orgA, input("web"))
-        stores.update(orgA, s.id, StoreChanges("Nueva", "EUR", "en-US", "Europe/Madrid", false))
+        stores.update(orgA, s.id, StoreChanges("Nueva", "EUR", "en-US", "Europe/Madrid", false, mapOf("USD" to "1.08".toBigDecimal())))
         val r = stores.get(orgA, s.id)
         assertEquals("Nueva", r.name); assertEquals("EUR", r.defaultCurrency.code); assertEquals("Europe/Madrid", r.timezone); assertEquals(false, r.active)
         assertEquals(1, outboxCount(orgA, "store.updated"))
