@@ -35,7 +35,7 @@ class StorefrontCheckoutController(private val start: StartCheckout, private val
             CheckoutCommand(
                 auth.organizationId(), key.trim(), body.customerEmail.trim().lowercase(), body.currency.uppercase(),
                 body.lines.map { LineRequest(it.sku.trim().uppercase(), it.quantity) },
-                body.address.toDomain(), body.paymentToken, body.shippingRateId, body.discountCode, body.billing?.toDomain(),
+                body.address.toDomain(), body.paymentToken, body.shippingRateId, body.discountCode, body.billing?.toDomain(), body.giftCardCode,
             ),
         )
         return respond(view)
@@ -48,7 +48,7 @@ class StorefrontCheckoutController(private val start: StartCheckout, private val
         @PathVariable cartId: UUID, @Valid @RequestBody body: CartCheckoutRequest,
     ): ResponseEntity<CheckoutResponse> = respond(
         start.startFromCart(
-            CartCheckoutCommand(auth.organizationId(), key.trim(), cartId, token, body.customerEmail, body.address?.toDomain(), body.savedAddressId, body.paymentToken, body.expectedTotalCents, body.shippingRateId, body.discountCode, body.billing?.toDomain()),
+            CartCheckoutCommand(auth.organizationId(), key.trim(), cartId, token, body.customerEmail, body.address?.toDomain(), body.savedAddressId, body.paymentToken, body.expectedTotalCents, body.shippingRateId, body.discountCode, body.billing?.toDomain(), body.giftCardCode),
         ),
     )
 
@@ -56,7 +56,7 @@ class StorefrontCheckoutController(private val start: StartCheckout, private val
     @PostMapping("/carts/{cartId}/quote")
     suspend fun quote(
         auth: Authentication, @RequestHeader(CUSTOMER_TOKEN_HEADER, required = false) token: String?, @PathVariable cartId: UUID, @Valid @RequestBody(required = false) body: QuoteRequest?,
-    ): QuoteResponse = query.quote(QuoteCommand(auth.organizationId(), cartId, token, body?.customerEmail, body?.country, body?.city, body?.shippingRateId, body?.discountCode)).toResponse()
+    ): QuoteResponse = query.quote(QuoteCommand(auth.organizationId(), cartId, token, body?.customerEmail, body?.country, body?.city, body?.shippingRateId, body?.discountCode, body?.giftCardCode)).toResponse()
 
     @GetMapping("/checkouts/{id}")
     suspend fun get(auth: Authentication, @PathVariable id: UUID): CheckoutResponse = query.get(auth.organizationId(), id).toResponse()

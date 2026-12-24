@@ -1,5 +1,7 @@
 package org.stuvvion.stuvcommerce.carts
 
+import org.stuvvion.stuvcommerce.giftcards.application.service.GiftCardService
+import org.stuvvion.stuvcommerce.giftcards.adapter.output.persistence.R2dbcGiftCardRepository
 import org.stuvvion.stuvcommerce.invoicing.api.BuyerTaxData
 import org.stuvvion.stuvcommerce.invoicing.api.TaxIdType
 import org.stuvvion.stuvcommerce.invoicing.application.port.input.EmissionPointOption
@@ -145,6 +147,7 @@ class CommerceFlowIT {
     private val catalog = CatalogService(R2dbcProductRepository(db), R2dbcCategoryRepository(db), inventory, gate, tx, clock)
     private val shipping = ShippingService(R2dbcShipmentRepository(db), R2dbcShippingRateRepository(db), clock)
     private val discounts = DiscountService(R2dbcDiscountRepository(db), tx, clock)
+    private val giftCards = GiftCardService(R2dbcGiftCardRepository(db), tx, clock)
     private class RecordingMail : MailSender {
         override val configured = true
         val sent = mutableListOf<Mail>()
@@ -181,11 +184,11 @@ class CommerceFlowIT {
     private val sagas = R2dbcSagaRepository(db)
     private val orchestrator = SagaOrchestrator(
         sagas,
-        listOf(ReserveStockHandler(inventory, carts, discounts), CreateOrderHandler(orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
+        listOf(ReserveStockHandler(inventory, carts, discounts, giftCards), CreateOrderHandler(orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
         RecordingOutbox(), tx, clock, RetryPolicy(2, Duration.ofSeconds(2), Duration.ofSeconds(30)), Duration.ofSeconds(60),
     )
-    private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, catalog, discounts, CheckoutPricer(shipping, discounts), invoicing, tx, clock)
-    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, invoicing, tx, clock)
+    private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, catalog, discounts, CheckoutPricer(shipping, discounts, giftCards), invoicing, tx, clock, giftCards)
+    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, invoicing, tx, clock, giftCards)
     private val resolution = PaymentResolutionService(payments, paymentRepo, gateway, gateway, checkout, clock)
 
     private val org = UUID.randomUUID()
@@ -313,6 +316,38 @@ class CommerceFlowIT {
         assertEquals(listOf("sc-$order-0", "sc-$order-1"), invoices.emitted.map { it.first }.filter { it.startsWith("sc-$order") })
         assertEquals(InvoiceStatus.AUTHORIZED, invoicing.document(org, order).status)
         assertTrue(invoices.emitted.none { it.first.startsWith("sc-$cancelled") })
+    }
+
+    @Test fun `a gift card pays part of a purchase, never twice, and gets the money back`() = runBlocking<Unit> {
+        product(stock = 30)
+        val issued = giftCards.issue(org, 1500, "usd", null, " Cumpleaños ")
+        val balance = { runBlocking { giftCards.list(org).single().balanceCents } }
+        val code = issued.code.lowercase()                                           // el comprador puede escribirlo como quiera
+        val cart = cartWith()
+        val quote = checkout.quote(QuoteCommand(org, cart, null, null, null, null, null, null, code))
+        assertEquals(Triple(2000L, 1500L, 500L), Triple(quote.totalCents, quote.giftCardCents, quote.amountDueCents))
+
+        // Si el cobro de la diferencia se rechaza, el saldo no se pierde.
+        assertEquals("FAILED", checkout.startFromCart(buy(cart, pay = "tok_decline").copy(giftCardCode = code)).status)
+        assertEquals(1500, balance())
+
+        val done = checkout.startFromCart(buy(cart, key = "key-gift-0001").copy(giftCardCode = code))
+        assertEquals("COMPLETED" to 2000L, done.status to done.totalCents)
+        checkout.startFromCart(buy(cart, key = "key-gift-0001").copy(giftCardCode = code))
+        assertEquals(500L, gateway.charges.last().amountCents)
+        assertEquals(0, balance())
+        val order = done.orderId!!
+        assertEquals(1500, orders.get(org, order).charges.giftCardCents)
+        assertFailsWith<ConflictException> { checkout.startFromCart(buy(cartWith()).copy(giftCardCode = code)) }
+
+        fulfillment.refund(org, order, false)
+        assertEquals(1500, balance())
+        // Cubriendo todo el total no hace falta otro medio de pago.
+        val cheap = cartWith(1)
+        val charges = gateway.charges.size
+        assertEquals("COMPLETED", checkout.startFromCart(buy(cheap, total = 1000, pay = "").copy(giftCardCode = code)).status)
+        assertEquals(charges, gateway.charges.size)
+        assertEquals(500, balance())
     }
 
     @Test fun `two tabs paying the same cart at once charge it once`() = runBlocking<Unit> {

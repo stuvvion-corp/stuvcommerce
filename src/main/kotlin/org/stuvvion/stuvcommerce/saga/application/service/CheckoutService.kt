@@ -13,6 +13,7 @@ import org.stuvvion.stuvcommerce.saga.domain.model.SagaTotals
 import org.stuvvion.stuvcommerce.carts.api.CartsApi
 import org.stuvvion.stuvcommerce.customers.api.CustomersApi
 import org.stuvvion.stuvcommerce.entitlements.api.EntitlementsGate
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardsApi
 import org.stuvvion.stuvcommerce.invoicing.api.InvoicingApi
 import org.stuvvion.stuvcommerce.orders.api.OrdersApi
 import org.stuvvion.stuvcommerce.payments.api.PaymentOutcomeListener
@@ -50,6 +51,7 @@ class CheckoutService(
     private val invoicing: InvoicingApi,
     private val tx: TransactionRunner,
     private val clock: Clock,
+    private val giftCards: GiftCardsApi,
 ) : StartCheckout, QueryCheckout, ManageSagas, PaymentOutcomeListener {
 
     override suspend fun start(cmd: CheckoutCommand): CheckoutView {
@@ -60,7 +62,7 @@ class CheckoutService(
                 if (p.currency != cmd.currency) throw ConflictException("currency_mismatch: $sku")
                 SagaLine(p.sku, same.sumOf { it.quantity }, p.name, p.unitCents, p.vatPercent)
             }
-            purchase(cmd.organizationId, cmd.customerEmail, cmd.currency, lines, cmd.address, cmd.paymentToken, null, cmd.shippingRateId, cmd.discountCode).also {
+            purchase(cmd.organizationId, cmd.customerEmail, cmd.currency, lines, cmd.address, cmd.paymentToken, null, cmd.shippingRateId, cmd.discountCode, cmd.giftCardCode).also {
                 invoicing.checkout(cmd.organizationId, checkoutId, cmd.currency, it.totals.totalOf(it.lines), cmd.billing)
             }
         }
@@ -78,7 +80,7 @@ class CheckoutService(
                 else -> throw InvalidInputException("address is required")
             }
             val cart = carts.beginCheckout(org, cmd.cartId, customer?.id, checkoutId)
-            purchase(org, email, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents, it.vatPercent) }, address, cmd.paymentToken, customer?.id, cmd.shippingRateId, cmd.discountCode).also {
+            purchase(org, email, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents, it.vatPercent) }, address, cmd.paymentToken, customer?.id, cmd.shippingRateId, cmd.discountCode, cmd.giftCardCode).also {
                 val total = it.totals.totalOf(it.lines)
                 if (total != cmd.expectedTotalCents) throw ConflictException("price_changed: the total is now $total")
                 invoicing.checkout(org, checkoutId, cart.currency, total, cmd.billing)
@@ -90,21 +92,21 @@ class CheckoutService(
         val customer = customers.authenticate(cmd.organizationId, cmd.customerToken)
         val cart = carts.snapshot(cmd.organizationId, cmd.cartId, customer?.id)
         val email = customer?.email ?: cmd.customerEmail?.trim()?.lowercase()?.ifEmpty { null }
-        val quote = pricer.quote(PricingRequest(cmd.organizationId, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents) }, cmd.country?.trim()?.ifEmpty { null }, cmd.city, cmd.shippingRateId, cmd.discountCode, email))
+        val quote = pricer.quote(PricingRequest(cmd.organizationId, cart.currency, cart.lines.map { SagaLine(it.sku, it.quantity, it.name, it.unitCents) }, cmd.country?.trim()?.ifEmpty { null }, cmd.city, cmd.shippingRateId, cmd.discountCode, email, cmd.giftCardCode))
         val offer = invoicing.offer(cmd.organizationId, quote.currency, quote.totalCents)
         return quote.copy(invoiceOffered = offer.offered, billingRequired = offer.dataRequired)
     }
 
     /** Compra con todos sus importes ya decididos. */
-    private class Purchase(val email: String, val currency: String, val lines: List<SagaLine>, val address: SagaAddress, val paymentToken: String, val customerId: UUID?, val totals: SagaTotals)
+    private class Purchase(val email: String, val currency: String, val lines: List<SagaLine>, val address: SagaAddress, val paymentToken: String, val customerId: UUID?, val totals: SagaTotals, val giftCardCode: String?)
 
     private suspend fun purchase(
-        org: UUID, email: String, currency: String, lines: List<SagaLine>, address: SagaAddress, token: String, customerId: UUID?, shippingRateId: UUID?, discountCode: String?,
+        org: UUID, email: String, currency: String, lines: List<SagaLine>, address: SagaAddress, token: String, customerId: UUID?, shippingRateId: UUID?, discountCode: String?, giftCardCode: String?,
     ): Purchase {
         validate(email, currency, lines.map { LineRequest(it.sku, it.quantity) }, address, token)
-        val totals = pricer.charge(PricingRequest(org, currency, lines, address.country, address.city, shippingRateId, discountCode, email))
-        if (token.isBlank() && totals.totalOf(lines) > 0) throw InvalidInputException("payment token is required")
-        return Purchase(email, currency, lines.sortedBy { it.sku }, address, token, customerId, totals)
+        val totals = pricer.charge(PricingRequest(org, currency, lines, address.country, address.city, shippingRateId, discountCode, email, giftCardCode))
+        if (token.isBlank() && totals.dueOf(lines) > 0) throw InvalidInputException("payment token is required")
+        return Purchase(email, currency, lines.sortedBy { it.sku }, address, token, customerId, totals, giftCardCode)
     }
 
     /** [build] corre en la misma transacción que crea la saga: si algo falla, el carrito no queda bloqueado. */
@@ -124,6 +126,7 @@ class CheckoutService(
         val (saved, created) = tx.inTransaction {
             val p = build(id)
             p.totals.discountCode?.let { promotions.redeem(org, id, it, p.email) }
+            if (p.totals.giftCardCents > 0) giftCards.redeem(org, id, p.giftCardCode!!, p.currency, p.totals.giftCardCents)
             repo.insertIfAbsent(
                 SagaState(
                     id = id, organizationId = org, idempotencyKey = key,

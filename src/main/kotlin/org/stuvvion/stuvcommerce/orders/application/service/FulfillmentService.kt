@@ -2,6 +2,7 @@ package org.stuvvion.stuvcommerce.orders.application.service
 
 import java.time.Clock
 import java.util.UUID
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardsApi
 import org.stuvvion.stuvcommerce.inventory.api.InventoryApi
 import org.stuvvion.stuvcommerce.inventory.api.StockLine
 import org.stuvvion.stuvcommerce.invoicing.api.InvoicingApi
@@ -21,7 +22,7 @@ import org.stuvvion.stuvcommerce.shipping.api.ShippingApi
 /** Lo que hace el comercio con un pedido ya pagado. */
 class FulfillmentService(
     private val repo: OrderRepository, private val shipping: ShippingApi, private val payments: PaymentsApi, private val inventory: InventoryApi,
-    private val notifications: NotificationsApi, private val invoicing: InvoicingApi, private val tx: TransactionRunner, private val clock: Clock,
+    private val notifications: NotificationsApi, private val invoicing: InvoicingApi, private val tx: TransactionRunner, private val clock: Clock, private val giftCards: GiftCardsApi,
 ) : ManageOrders {
 
     override suspend fun updateShipment(organizationId: UUID, orderId: UUID, update: ShipmentUpdate): Order {
@@ -46,6 +47,7 @@ class FulfillmentService(
                 shipping.cancel(organizationId, order.ref)
                 notifications.order(organizationId, OrderEvent.REFUNDED, order.toNotice())
                 invoicing.orderRefunded(organizationId, orderId)
+                giftCards.release(organizationId, order.ref)
                 if (restock) inventory.restock(organizationId, order.lines.map { StockLine(it.sku, it.quantity) })
             }
         }

@@ -26,11 +26,11 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
 
     override suspend fun insertIfAbsent(order: Order): Order {
         val n = db.sql(
-            "INSERT INTO orders_order (id, org_id, ref, status, customer_email, currency, total_cents, cancel_reason, customer_id, discount_cents, discount_code, shipping_cents, shipping_method, created_at, updated_at) " +
-                    "VALUES (:id,:org,:ref,:st,:em,:cur,:tot,NULL,:cust,:dc,:dcode,:sc,:sm,:at,:at) ON CONFLICT (org_id, ref) DO NOTHING",
+            "INSERT INTO orders_order (id, org_id, ref, status, customer_email, currency, total_cents, cancel_reason, customer_id, discount_cents, discount_code, shipping_cents, shipping_method, gift_card_cents, created_at, updated_at) " +
+                    "VALUES (:id,:org,:ref,:st,:em,:cur,:tot,NULL,:cust,:dc,:dcode,:sc,:sm,:gc,:at,:at) ON CONFLICT (org_id, ref) DO NOTHING",
         ).bind("id", order.id).bind("org", order.organizationId).bind("ref", order.ref).bind("st", order.status.name).bind("em", order.customerEmail)
             .bind("cur", order.currency).bind("tot", order.totalCents).bindOrNull("cust", order.customerId, UUID::class.java).bind("at", order.createdAt.utc())
-            .bind("dc", order.charges.discountCents).bindOrNull("dcode", order.charges.discountCode, String::class.java).bind("sc", order.charges.shippingCents).bindOrNull("sm", order.charges.shippingMethod, String::class.java).fetch().awaitRowsUpdated()
+            .bind("gc", order.charges.giftCardCents).bind("dc", order.charges.discountCents).bindOrNull("dcode", order.charges.discountCode, String::class.java).bind("sc", order.charges.shippingCents).bindOrNull("sm", order.charges.shippingMethod, String::class.java).fetch().awaitRowsUpdated()
         if (n == 1L) order.lines.forEach { l ->
             db.sql("INSERT INTO orders_line (order_id, sku, name, quantity, unit_cents, vat_percent) VALUES (:o,:sku,:n,:q,:u,:vat)")
                 .bind("o", order.id).bind("sku", l.sku).bind("n", l.name).bind("q", l.quantity).bind("u", l.unitCents).bindOrNull("vat", l.vatPercent, Int::class.javaObjectType).fetch().awaitRowsUpdated()
@@ -88,6 +88,6 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
         get("id", UUID::class.java)!!, get("org_id", UUID::class.java)!!, get("ref", UUID::class.java)!!, OrderStatus.valueOf(get("status", String::class.java)!!),
         get("customer_email", String::class.java)!!, get("currency", String::class.java)!!.trim(), get("total_cents", Long::class.javaObjectType)!!,
         get("cancel_reason", String::class.java), emptyList(), instant("created_at")!!, instant("updated_at")!!, get("customer_id", UUID::class.java),
-        OrderCharges(long("discount_cents")!!, get("discount_code", String::class.java), long("shipping_cents")!!, get("shipping_method", String::class.java)),
+        OrderCharges(long("discount_cents")!!, get("discount_code", String::class.java), long("shipping_cents")!!, get("shipping_method", String::class.java), long("gift_card_cents")!!),
     )
 }

@@ -1,5 +1,8 @@
 package org.stuvvion.stuvcommerce.support
 
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardBalance
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardIssue
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardsApi
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -163,3 +166,9 @@ fun newSaga(clock: Clock, id: UUID = UUID.randomUUID(), key: String = "idem-key-
     id, ORG, key, SagaStatus.RUNNING, 0, 0, clock.instant(), null, null, "a@b.co", "USD", "tok_ok",
     SagaAddress("N", "L1", "C", "P", "ES"), listOf(SagaLine("SKU-1", 2, "Café", 1000)), 0, clock.instant(), clock.instant(),
 )
+
+object NoGiftCards : GiftCardsApi {
+    override suspend fun balance(organizationId: UUID, code: String, currency: String) = GiftCardBalance.Rejected(GiftCardIssue.UNKNOWN)
+    override suspend fun redeem(organizationId: UUID, ref: UUID, code: String, currency: String, amountCents: Long) = error("no gift cards here")
+    override suspend fun release(organizationId: UUID, ref: UUID) = Unit
+}

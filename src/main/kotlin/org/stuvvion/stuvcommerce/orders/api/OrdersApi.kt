@@ -4,7 +4,7 @@ import java.util.UUID
 
 data class PricedLine(val sku: String, val name: String, val quantity: Int, val unitCents: Long, val vatPercent: Int? = null)
 /** Lo que se suma o resta al valor de los productos. */
-data class OrderCharges(val discountCents: Long = 0, val discountCode: String? = null, val shippingCents: Long = 0, val shippingMethod: String? = null)
+data class OrderCharges(val discountCents: Long = 0, val discountCode: String? = null, val shippingCents: Long = 0, val shippingMethod: String? = null, val giftCardCents: Long = 0)
 data class OrderSummary(val id: UUID, val totalCents: Long, val currency: String, val status: String)
 
 /** Idempotente por (organización, ref). `ref` es el id de la saga. */

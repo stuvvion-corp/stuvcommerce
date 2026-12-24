@@ -2,6 +2,7 @@ package org.stuvvion.stuvcommerce.saga.application.service.handler
 
 import org.stuvvion.stuvcommerce.carts.api.CartsApi
 import org.stuvvion.stuvcommerce.customers.api.CustomersApi
+import org.stuvvion.stuvcommerce.giftcards.api.GiftCardsApi
 import org.stuvvion.stuvcommerce.inventory.api.InventoryApi
 import org.stuvvion.stuvcommerce.inventory.api.ReserveResult
 import org.stuvvion.stuvcommerce.inventory.api.StockLine
@@ -20,7 +21,7 @@ import org.stuvvion.stuvcommerce.shipping.api.ShippingApi
 
 // Cada handler habla SOLO con la `api` de otro contexto. Ejecutar y compensar son idempotentes: la saga puede repetirlos tras un fallo.
 
-class ReserveStockHandler(private val inventory: InventoryApi, private val carts: CartsApi, private val promotions: PromotionsApi) : SagaStepHandler {
+class ReserveStockHandler(private val inventory: InventoryApi, private val carts: CartsApi, private val promotions: PromotionsApi, private val giftCards: GiftCardsApi) : SagaStepHandler {
     override val step = SagaStep.RESERVE_STOCK
     override suspend fun execute(saga: SagaState): StepResult =
         when (val r = inventory.reserve(saga.organizationId, saga.id, saga.lines.map { StockLine(it.sku, it.quantity) })) {
@@ -31,6 +32,7 @@ class ReserveStockHandler(private val inventory: InventoryApi, private val carts
     override suspend fun compensate(saga: SagaState): StepResult {
         inventory.release(saga.organizationId, saga.id)
         promotions.release(saga.organizationId, saga.id)
+        giftCards.release(saga.organizationId, saga.id)
         carts.reopen(saga.organizationId, saga.id)
         return StepResult.Done
     }
@@ -42,7 +44,7 @@ class CreateOrderHandler(private val orders: OrdersApi) : SagaStepHandler {
         val t = saga.totals
         orders.createPending(
             saga.organizationId, saga.id, saga.customerEmail, saga.currency, saga.lines.map { PricedLine(it.sku, it.name, it.quantity, it.unitCents, it.vatPercent) }, saga.customerId,
-            OrderCharges(t.discountCents, t.discountCode, t.shippingCents, t.shippingMethod),
+            OrderCharges(t.discountCents, t.discountCode, t.shippingCents, t.shippingMethod, t.giftCardCents),
         )
         return StepResult.Done
     }
@@ -54,8 +56,9 @@ class ChargePaymentHandler(private val orders: OrdersApi, private val payments: 
     override suspend fun execute(saga: SagaState): StepResult {
         val order = orders.summary(saga.organizationId, saga.id) ?: return StepResult.Retry("order_missing")
         val token = saga.paymentToken.orEmpty()
-        if (token.isEmpty() && order.totalCents > 0) return StepResult.Fail("missing_payment_token")
-        return when (val r = payments.charge(saga.organizationId, saga.id, order.id, order.totalCents, order.currency, token, saga.customerEmail, saga.totals.taxed(saga.lines))) {
+        val due = order.totalCents - saga.totals.giftCardCents
+        if (token.isEmpty() && due > 0) return StepResult.Fail("missing_payment_token")
+        return when (val r = payments.charge(saga.organizationId, saga.id, order.id, due, order.currency, token, saga.customerEmail, saga.totals.taxedDue(saga.lines))) {
             is ChargeResult.Captured -> StepResult.Done
             is ChargeResult.Declined -> StepResult.Fail("payment_declined")
             is ChargeResult.Unavailable -> StepResult.Retry("payment_gateway_unavailable")
