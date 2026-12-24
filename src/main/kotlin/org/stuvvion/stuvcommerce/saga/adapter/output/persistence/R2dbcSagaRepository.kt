@@ -16,6 +16,7 @@ import org.stuvvion.stuvcommerce.saga.domain.model.SagaState
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaStatus
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaTotals
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.bindOrNull
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.instant
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.long
 import org.stuvvion.stuvcommerce.shared.adapter.output.persistence.utc
@@ -25,13 +26,13 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
     override suspend fun insertIfAbsent(state: SagaState): Pair<SagaState, Boolean> {
         val n = db.sql(
             "INSERT INTO saga_instance (id, org_id, idempotency_key, status, cursor_pos, attempts, next_attempt_at, failure_reason, resume_status, customer_email, customer_id, currency, payment_token, " +
-                    "ship_recipient, ship_line1, ship_city, ship_postal_code, ship_country, discount_cents, discount_code, shipping_cents, shipping_method, gift_card_cents, version, created_at, updated_at) " +
-                    "VALUES (:id,:org,:ik,:st,0,0,:next,NULL,NULL,:em,:cust,:cur,:tok,:rc,:l1,:ci,:pc,:co,:dc,:dcode,:sc,:sm,:gc,0,:at,:at) ON CONFLICT (org_id, idempotency_key) DO NOTHING",
+                    "ship_recipient, ship_line1, ship_city, ship_postal_code, ship_country, discount_cents, discount_code, shipping_cents, shipping_method, gift_card_cents, tender, version, created_at, updated_at) " +
+                    "VALUES (:id,:org,:ik,:st,0,0,:next,NULL,NULL,:em,:cust,:cur,:tok,:rc,:l1,:ci,:pc,:co,:dc,:dcode,:sc,:sm,:gc,:tender,0,:at,:at) ON CONFLICT (org_id, idempotency_key) DO NOTHING",
         ).bind("id", state.id).bind("org", state.organizationId).bind("ik", state.idempotencyKey).bind("st", state.status.name).bind("next", state.nextAttemptAt.utc())
             .bind("em", state.customerEmail).bindOrNull("cust", state.customerId, UUID::class.java).bind("cur", state.currency).bindOrNull("tok", state.paymentToken, String::class.java)
             .bind("rc", state.address.recipient).bind("l1", state.address.line1).bind("ci", state.address.city).bind("pc", state.address.postalCode).bind("co", state.address.country)
             .bind("dc", state.totals.discountCents).bindOrNull("dcode", state.totals.discountCode, String::class.java).bind("sc", state.totals.shippingCents).bindOrNull("sm", state.totals.shippingMethod, String::class.java)
-            .bind("gc", state.totals.giftCardCents).bind("at", state.createdAt.utc()).fetch().awaitRowsUpdated()
+            .bind("gc", state.totals.giftCardCents).bindOrNull("tender", state.tender?.name, String::class.java).bind("at", state.createdAt.utc()).fetch().awaitRowsUpdated()
         if (n == 1L) state.lines.forEach {
             db.sql("INSERT INTO saga_line (saga_id, sku, quantity, name, unit_cents, vat_percent) VALUES (:s,:sku,:q,:n,:u,:vat)").bind("s", state.id).bind("sku", it.sku).bind("q", it.quantity).bind("n", it.name).bind("u", it.unitCents).bindOrNull("vat", it.vatPercent, Int::class.javaObjectType).fetch().awaitRowsUpdated()
         }
@@ -93,5 +94,6 @@ class R2dbcSagaRepository(private val db: DatabaseClient) : SagaRepository {
         lines = emptyList(), version = get("version", Long::class.javaObjectType)!!, createdAt = instant("created_at")!!, updatedAt = instant("updated_at")!!,
         customerId = get("customer_id", UUID::class.java),
         totals = SagaTotals(long("discount_cents")!!, get("discount_code", String::class.java), long("shipping_cents")!!, get("shipping_method", String::class.java), long("gift_card_cents")!!),
+        tender = get("tender", String::class.java)?.let(Tender::valueOf),
     )
 }

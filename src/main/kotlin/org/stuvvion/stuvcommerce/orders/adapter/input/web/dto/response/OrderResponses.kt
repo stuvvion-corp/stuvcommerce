@@ -15,6 +15,8 @@ data class ShipmentResponse(
 data class OrderResponse(
     val id: UUID, val status: String, val customerEmail: String, val currency: String, val subtotalCents: Long, val discountCents: Long, val discountCode: String?,
     val shippingCents: Long, val shippingMethod: String?, val totalCents: Long, val cancelReason: String?, val lines: List<OrderLineResponse>, val shipment: ShipmentResponse?, val createdAt: Instant, val giftCardCents: Long = 0,
+    /** Venta de mostrador (CASH, CARD_TERMINAL o TRANSFER); null = compra en línea. */
+    val tender: String? = null,
 )
 data class OrderPageResponse(val items: List<OrderResponse>, val nextBefore: Instant?)
 
@@ -22,5 +24,5 @@ fun Order.toResponse(shipment: ShipmentView?) = OrderResponse(
     id, status.name, customerEmail, currency, subtotalCents, charges.discountCents, charges.discountCode, charges.shippingCents, charges.shippingMethod, totalCents, cancelReason,
     lines.map { OrderLineResponse(it.sku, it.name, it.quantity, it.unitCents) },
     shipment?.let { s -> ShipmentResponse(s.status, s.carrier, s.tracking, s.trackingUrl, s.address.recipient, s.address.line1, s.address.city, s.address.postalCode, s.address.country, s.shippedAt, s.deliveredAt) },
-    createdAt, charges.giftCardCents,
+    createdAt, charges.giftCardCents, tender?.name,
 )

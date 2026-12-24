@@ -44,7 +44,7 @@ class CreateOrderHandler(private val orders: OrdersApi) : SagaStepHandler {
         val t = saga.totals
         orders.createPending(
             saga.organizationId, saga.id, saga.customerEmail, saga.currency, saga.lines.map { PricedLine(it.sku, it.name, it.quantity, it.unitCents, it.vatPercent) }, saga.customerId,
-            OrderCharges(t.discountCents, t.discountCode, t.shippingCents, t.shippingMethod, t.giftCardCents),
+            OrderCharges(t.discountCents, t.discountCode, t.shippingCents, t.shippingMethod, t.giftCardCents), saga.tender,
         )
         return StepResult.Done
     }
@@ -55,6 +55,10 @@ class ChargePaymentHandler(private val orders: OrdersApi, private val payments: 
     override val step = SagaStep.CHARGE_PAYMENT
     override suspend fun execute(saga: SagaState): StepResult {
         val order = orders.summary(saga.organizationId, saga.id) ?: return StepResult.Retry("order_missing")
+        saga.tender?.let { method ->
+            val paid = payments.recordOffline(saga.organizationId, saga.id, order.id, order.totalCents - saga.totals.giftCardCents, order.currency, method)
+            return if (paid is ChargeResult.Captured) StepResult.Done else StepResult.Fail("payment_not_recorded")
+        }
         val token = saga.paymentToken.orEmpty()
         val due = order.totalCents - saga.totals.giftCardCents
         if (token.isEmpty() && due > 0) return StepResult.Fail("missing_payment_token")
@@ -72,6 +76,7 @@ class ChargePaymentHandler(private val orders: OrdersApi, private val payments: 
 class CreateShipmentHandler(private val orders: OrdersApi, private val shipping: ShippingApi) : SagaStepHandler {
     override val step = SagaStep.CREATE_SHIPMENT
     override suspend fun execute(saga: SagaState): StepResult {
+        if (saga.tender != null) return StepResult.Done   // en el mostrador el comprador se lleva la compra
         val order = orders.summary(saga.organizationId, saga.id) ?: return StepResult.Retry("order_missing")
         val a = saga.address
         shipping.create(saga.organizationId, saga.id, order.id, ShippingAddress(a.recipient, a.line1, a.city, a.postalCode, a.country))
@@ -89,7 +94,7 @@ class FinalizeHandler(
         inventory.commit(saga.organizationId, saga.id)
         orders.confirm(saga.organizationId, saga.id)
         carts.convert(saga.organizationId, saga.id)
-        if (saga.customerId == null) customers.recordGuest(saga.organizationId, saga.customerEmail, saga.address.recipient)
+        if (saga.customerId == null && saga.customerEmail.isNotEmpty()) customers.recordGuest(saga.organizationId, saga.customerEmail, saga.address.recipient)
         return StepResult.Done
     }
     override suspend fun compensate(saga: SagaState): StepResult = StepResult.Done

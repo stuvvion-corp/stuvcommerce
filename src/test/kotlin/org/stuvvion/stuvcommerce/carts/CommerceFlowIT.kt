@@ -1,5 +1,8 @@
 package org.stuvvion.stuvcommerce.carts
 
+import org.stuvvion.stuvcommerce.shared.domain.Tender
+import org.stuvvion.stuvcommerce.saga.application.port.input.PosQuoteCommand
+import org.stuvvion.stuvcommerce.saga.application.port.input.PosSaleCommand
 import org.stuvvion.stuvcommerce.giftcards.application.service.GiftCardService
 import org.stuvvion.stuvcommerce.giftcards.adapter.output.persistence.R2dbcGiftCardRepository
 import org.stuvvion.stuvcommerce.invoicing.api.BuyerTaxData
@@ -348,6 +351,27 @@ class CommerceFlowIT {
         assertEquals("COMPLETED", checkout.startFromCart(buy(cheap, total = 1000, pay = "").copy(giftCardCode = code)).status)
         assertEquals(charges, gateway.charges.size)
         assertEquals(500, balance())
+    }
+
+    @Test fun `a counter sale takes stock, is paid outside the gateway, has no shipment and can be refunded`() = runBlocking<Unit> {
+        product()
+        val lines = listOf(LineRequest("cafe", 2))
+        assertEquals(2000, checkout.quote(PosQuoteCommand(org, lines)).totalCents)
+        val sale = PosSaleCommand(org, "pos-key-0001", lines, Tender.CASH, 2000)
+        val charges = gateway.charges.size
+        val done = checkout.sell(sale)
+        assertEquals("COMPLETED" to 2000L, done.status to done.totalCents)
+        assertEquals(done.orderId, checkout.sell(sale).orderId)
+        assertEquals(charges, gateway.charges.size)
+        assertEquals(8, inventory.get(org, "CAFE").onHand)
+        val order = orders.get(org, done.orderId!!)
+        assertEquals(Tender.CASH to "", order.tender to order.customerEmail)
+        assertEquals(0, customers.list(org, 10, null, null).size)
+        assertTrue(shipping.forOrders(org, listOf(order.id)).isEmpty())
+        assertFailsWith<ConflictException> { fulfillment.updateShipment(org, order.id, ShipmentUpdate(false, "x", "1", null)) }
+        assertFailsWith<ConflictException> { checkout.sell(sale.copy(idempotencyKey = "pos-key-0002", expectedTotalCents = 1)) }
+        fulfillment.refund(org, order.id, true)
+        assertEquals(10, inventory.get(org, "CAFE").onHand)
     }
 
     @Test fun `two tabs paying the same cart at once charge it once`() = runBlocking<Unit> {

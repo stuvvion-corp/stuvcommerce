@@ -105,7 +105,7 @@ class ScriptedHandler(override val step: SagaStep, private val calls: MutableLis
 
 class FakeOrdersApi : OrdersApi {
     var count = 0L
-    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
+    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges, tender: org.stuvvion.stuvcommerce.shared.domain.Tender?) = OrderSummary(UUID.randomUUID(), 0, currency, "PENDING")
     override suspend fun summary(organizationId: UUID, ref: UUID): OrderSummary? = null
     override suspend fun confirm(organizationId: UUID, ref: UUID) {}
     override suspend fun cancel(organizationId: UUID, ref: UUID, reason: String) {}
@@ -116,6 +116,7 @@ class FakePaymentsApi : PaymentsApi {
     var ready = true
     override suspend fun ready(organizationId: UUID) = ready
     override suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String, taxed: List<org.stuvvion.stuvcommerce.shared.domain.TaxedAmount>): ChargeResult = ChargeResult.Captured("t")
+    override suspend fun recordOffline(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, method: org.stuvvion.stuvcommerce.shared.domain.Tender): ChargeResult = ChargeResult.Captured("pos")
     override suspend fun refund(organizationId: UUID, ref: UUID) = true
 }
 

@@ -17,6 +17,8 @@ import org.stuvvion.stuvcommerce.shipping.api.ShippingQuote
 data class PricingRequest(
     val organizationId: UUID, val currency: String, val lines: List<SagaLine>, val country: String?, val city: String?,
     val shippingRateId: UUID?, val discountCode: String?, val customerEmail: String?, val giftCardCode: String? = null,
+    /** false en el mostrador: no hay envío. */
+    val ships: Boolean = true,
 )
 
 /** Única forma de calcular el total de una compra: la usan la cotización que ve el comprador y el cobro. */
@@ -27,7 +29,8 @@ class CheckoutPricer(private val shipping: ShippingApi, private val promotions: 
         val discount = r.discountCode?.trim()?.ifEmpty { null }?.let { promotions.evaluate(r.organizationId, it, r.currency, subtotal, r.customerEmail) }
         val applied = discount as? DiscountResult.Applied
         val afterDiscount = subtotal - (applied?.discountCents ?: 0)
-        val available = if (r.country == null) ShippingQuote(shipping.quote(r.organizationId, r.currency, "", "", afterDiscount).required, emptyList())
+        val available = if (!r.ships) ShippingQuote(false, emptyList())
+        else if (r.country == null) ShippingQuote(shipping.quote(r.organizationId, r.currency, "", "", afterDiscount).required, emptyList())
         else shipping.quote(r.organizationId, r.currency, r.country, r.city.orEmpty(), afterDiscount)
         val options = if (applied?.freeShipping == true) available.options.map { it.copy(priceCents = 0) } else available.options
         val chosen = options.firstOrNull { it.id == r.shippingRateId }

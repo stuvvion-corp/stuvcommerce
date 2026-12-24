@@ -4,6 +4,7 @@ import org.stuvvion.stuvcommerce.orders.domain.model.SalesReport
 import org.stuvvion.stuvcommerce.orders.domain.model.DaySales
 import org.stuvvion.stuvcommerce.orders.domain.model.CurrencySales
 import org.stuvvion.stuvcommerce.shared.domain.InvalidInputException
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 import java.time.ZoneId
 import java.time.LocalDate
 import java.time.Clock
@@ -46,12 +47,12 @@ class OrderService(private val repo: OrderRepository, private val notifications:
         return SalesReport(from, today, id.id, currencies)
     }
 
-    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges): OrderSummary {
+    override suspend fun createPending(organizationId: UUID, ref: UUID, customerEmail: String, currency: String, lines: List<PricedLine>, customerId: UUID?, charges: OrderCharges, tender: Tender?): OrderSummary {
         val now = clock.instant()
         val total = lines.sumOf { Math.multiplyExact(it.unitCents, it.quantity.toLong()) } - charges.discountCents + charges.shippingCents
         val o = Order(
             UUID.randomUUID(), organizationId, ref, OrderStatus.PENDING, customerEmail, currency, total, null,
-            lines.map { OrderLine(it.sku, it.name, it.quantity, it.unitCents, it.vatPercent) }, now, now, customerId, charges,
+            lines.map { OrderLine(it.sku, it.name, it.quantity, it.unitCents, it.vatPercent) }, now, now, customerId, charges, tender,
         )
         return tx.inTransaction { repo.insertIfAbsent(o) }.toSummary()
     }
@@ -62,7 +63,8 @@ class OrderService(private val repo: OrderRepository, private val notifications:
         tx.inTransaction {   // idempotente: si ya está CONFIRMED no hace nada
             if (repo.transition(organizationId, ref, "PENDING", "CONFIRMED", null, clock.instant())) {
                 val order = repo.findByRef(organizationId, ref)!!
-                notifications.order(organizationId, OrderEvent.CONFIRMED, order.toNotice())
+                // En el mostrador el comprobante es la factura; no se avisa de un pedido por preparar.
+                if (order.tender == null) notifications.order(organizationId, OrderEvent.CONFIRMED, order.toNotice())
                 invoicing.orderPaid(organizationId, order.toInvoice())
             }
         }

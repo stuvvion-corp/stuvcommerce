@@ -7,6 +7,7 @@ import org.stuvvion.stuvcommerce.promotions.api.DiscountIssue
 import org.stuvvion.stuvcommerce.saga.application.port.output.StepLogEntry
 import org.stuvvion.stuvcommerce.saga.domain.model.SagaAddress
 import org.stuvvion.stuvcommerce.shipping.api.ShippingOption
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 
 data class CheckoutCommand(
     val organizationId: UUID, val idempotencyKey: String, val customerEmail: String, val currency: String,
@@ -41,6 +42,18 @@ data class CheckoutQuote(
 )
 
 data class CheckoutView(val id: UUID, val status: String, val failureReason: String?, val orderId: UUID?, val totalCents: Long?, val currency: String?)
+
+/** Venta en el mostrador. El cliente es opcional; con [email] la factura le llega por correo. */
+data class PosSaleCommand(
+    val organizationId: UUID, val idempotencyKey: String, val lines: List<LineRequest>, val tender: Tender, val expectedTotalCents: Long,
+    val email: String? = null, val billing: BuyerTaxData? = null, val discountCode: String? = null, val giftCardCode: String? = null,
+)
+data class PosQuoteCommand(val organizationId: UUID, val lines: List<LineRequest>, val email: String? = null, val discountCode: String? = null, val giftCardCode: String? = null)
+
+interface SellAtCounter {
+    suspend fun quote(cmd: PosQuoteCommand): CheckoutQuote
+    suspend fun sell(cmd: PosSaleCommand): CheckoutView
+}
 
 interface StartCheckout {
     suspend fun start(cmd: CheckoutCommand): CheckoutView

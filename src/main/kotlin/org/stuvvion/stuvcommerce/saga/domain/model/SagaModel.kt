@@ -2,6 +2,7 @@ package org.stuvvion.stuvcommerce.saga.domain.model
 
 import org.stuvvion.stuvcommerce.shared.domain.spreadDiscount
 import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -62,6 +63,8 @@ data class SagaState(
     /** Comprador con sesión iniciada; null si compró como invitado. */
     val customerId: UUID? = null,
     val totals: SagaTotals = SagaTotals.NONE,
+    /** Venta de mostrador: cómo se cobró. */
+    val tender: Tender? = null,
 )
 
 sealed interface StepResult {

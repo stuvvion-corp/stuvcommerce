@@ -27,6 +27,7 @@ class FulfillmentService(
 
     override suspend fun updateShipment(organizationId: UUID, orderId: UUID, update: ShipmentUpdate): Order {
         val order = confirmed(organizationId, orderId)
+        if (order.tender != null) throw ConflictException("a counter sale has no shipment")
         tx.inTransaction {
             shipping.update(organizationId, order.ref, update)
             val shipment = shipping.forOrders(organizationId, listOf(orderId))[orderId]
@@ -45,7 +46,7 @@ class FulfillmentService(
         tx.inTransaction {
             if (repo.transition(organizationId, order.ref, OrderStatus.CONFIRMED.name, OrderStatus.REFUNDED.name, null, clock.instant())) {
                 shipping.cancel(organizationId, order.ref)
-                notifications.order(organizationId, OrderEvent.REFUNDED, order.toNotice())
+                if (order.tender == null) notifications.order(organizationId, OrderEvent.REFUNDED, order.toNotice())
                 invoicing.orderRefunded(organizationId, orderId)
                 giftCards.release(organizationId, order.ref)
                 if (restock) inventory.restock(organizationId, order.lines.map { StockLine(it.sku, it.quantity) })
