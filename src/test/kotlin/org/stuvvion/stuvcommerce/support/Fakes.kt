@@ -173,3 +173,9 @@ object NoGiftCards : GiftCardsApi {
     override suspend fun redeem(organizationId: UUID, ref: UUID, code: String, currency: String, amountCents: Long) = error("no gift cards here")
     override suspend fun release(organizationId: UUID, ref: UUID) = Unit
 }
+
+object NoTrade : org.stuvvion.stuvcommerce.customers.api.TradeApi {
+    override suspend fun terms(organizationId: UUID, customerId: UUID): org.stuvvion.stuvcommerce.customers.api.TradeTerms? = null
+    override suspend fun charge(organizationId: UUID, ref: UUID, customerId: UUID, currency: String, amountCents: Long) = error("no trade accounts here")
+    override suspend fun release(organizationId: UUID, ref: UUID) = Unit
+}

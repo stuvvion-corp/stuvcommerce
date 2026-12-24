@@ -64,7 +64,7 @@ class OrderService(private val repo: OrderRepository, private val notifications:
             if (repo.transition(organizationId, ref, "PENDING", "CONFIRMED", null, clock.instant())) {
                 val order = repo.findByRef(organizationId, ref)!!
                 // En el mostrador el comprobante es la factura; no se avisa de un pedido por preparar.
-                if (order.tender == null) notifications.order(organizationId, OrderEvent.CONFIRMED, order.toNotice())
+                if (order.tender?.atCounter != true) notifications.order(organizationId, OrderEvent.CONFIRMED, order.toNotice())
                 invoicing.orderPaid(organizationId, order.toInvoice())
             }
         }

@@ -19,6 +19,8 @@ data class PricingRequest(
     val shippingRateId: UUID?, val discountCode: String?, val customerEmail: String?, val giftCardCode: String? = null,
     /** false en el mostrador: no hay envío. */
     val ships: Boolean = true,
+    /** Descuento de cliente de empresa. No se suma al de un código: vale el mayor. */
+    val tradePercent: Int = 0,
 )
 
 /** Única forma de calcular el total de una compra: la usan la cotización que ve el comprador y el cobro. */
@@ -28,7 +30,12 @@ class CheckoutPricer(private val shipping: ShippingApi, private val promotions: 
         val subtotal = r.lines.fold(0L) { acc, l -> Math.addExact(acc, Math.multiplyExact(l.unitCents, l.quantity.toLong())) }
         val discount = r.discountCode?.trim()?.ifEmpty { null }?.let { promotions.evaluate(r.organizationId, it, r.currency, subtotal, r.customerEmail) }
         val applied = discount as? DiscountResult.Applied
-        val afterDiscount = subtotal - (applied?.discountCents ?: 0)
+        val trade = subtotal * r.tradePercent / 100
+        val byTrade = trade > (applied?.discountCents ?: 0)
+        val discountCents = if (byTrade) trade else applied?.discountCents ?: 0
+        // Si gana el de empresa, el código no se gasta (salvo que dé envío gratis).
+        val code = applied?.takeIf { !byTrade || it.freeShipping }?.code
+        val afterDiscount = subtotal - discountCents
         val available = if (!r.ships) ShippingQuote(false, emptyList())
         else if (r.country == null) ShippingQuote(shipping.quote(r.organizationId, r.currency, "", "", afterDiscount).required, emptyList())
         else shipping.quote(r.organizationId, r.currency, r.country, r.city.orEmpty(), afterDiscount)
@@ -38,8 +45,8 @@ class CheckoutPricer(private val shipping: ShippingApi, private val promotions: 
         val card = r.giftCardCode?.trim()?.ifEmpty { null }?.let { giftCards.balance(r.organizationId, it, r.currency) }
         val gift = (card as? GiftCardBalance.Usable)?.let { minOf(it.balanceCents, total) } ?: 0
         return CheckoutQuote(
-            r.currency, subtotal, applied?.discountCents ?: 0, applied?.code, (discount as? DiscountResult.Rejected)?.issue, available.required, options, chosen, total,
-            giftCardCents = gift, giftCardIssue = (card as? GiftCardBalance.Rejected)?.issue, amountDueCents = total - gift,
+            r.currency, subtotal, discountCents, code, (discount as? DiscountResult.Rejected)?.issue, available.required, options, chosen, total,
+            giftCardCents = gift, giftCardIssue = (card as? GiftCardBalance.Rejected)?.issue, amountDueCents = total - gift, tradeDiscountPercent = if (byTrade) r.tradePercent else 0,
         )
     }
 

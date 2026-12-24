@@ -24,6 +24,8 @@ data class CartCheckoutRequest(
     @field:Size(max = 40) val discountCode: String? = null,
     @field:Valid val billing: BillingRequest? = null,
     @field:Size(max = 40) val giftCardCode: String? = null,
+    /** Con sesión de un cliente de empresa: comprar a crédito, sin `paymentToken`. */
+    val onAccount: Boolean = false,
 )
 
 /** Datos para la factura. Sin ellos se factura a consumidor final, que solo vale hasta USD 50. */

@@ -25,6 +25,8 @@ data class CartCheckoutCommand(
     /** Total que vio el comprador: si ya no coincide, no se cobra. */
     val expectedTotalCents: Long,
     val shippingRateId: UUID? = null, val discountCode: String? = null, val billing: BuyerTaxData? = null, val giftCardCode: String? = null,
+    /** Cliente de empresa: paga más tarde, a crédito. */
+    val onAccount: Boolean = false,
 )
 
 /** Lo que costaría un carrito con ese destino, envío y código. No reserva ni gasta nada. */
@@ -39,6 +41,8 @@ data class CheckoutQuote(
     val invoiceOffered: Boolean = false, val billingRequired: Boolean = false,
     /** Parte de [totalCents] que paga la tarjeta regalo; [amountDueCents] es lo que queda para el otro medio de pago. */
     val giftCardCents: Long = 0, val giftCardIssue: GiftCardIssue? = null, val amountDueCents: Long = totalCents,
+    /** Cliente de empresa: su descuento (si se aplicó) y, si compra a crédito, cuánto cupo le queda y a cuántos días. */
+    val tradeDiscountPercent: Int = 0, val creditAvailableCents: Long? = null, val creditDays: Int = 0,
 )
 
 data class CheckoutView(val id: UUID, val status: String, val failureReason: String?, val orderId: UUID?, val totalCents: Long?, val currency: String?)

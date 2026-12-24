@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.saga.application.service.handler
 
+import org.stuvvion.stuvcommerce.customers.api.TradeApi
 import org.stuvvion.stuvcommerce.carts.api.CartsApi
 import org.stuvvion.stuvcommerce.customers.api.CustomersApi
 import org.stuvvion.stuvcommerce.giftcards.api.GiftCardsApi
@@ -21,7 +22,7 @@ import org.stuvvion.stuvcommerce.shipping.api.ShippingApi
 
 // Cada handler habla SOLO con la `api` de otro contexto. Ejecutar y compensar son idempotentes: la saga puede repetirlos tras un fallo.
 
-class ReserveStockHandler(private val inventory: InventoryApi, private val carts: CartsApi, private val promotions: PromotionsApi, private val giftCards: GiftCardsApi) : SagaStepHandler {
+class ReserveStockHandler(private val inventory: InventoryApi, private val carts: CartsApi, private val promotions: PromotionsApi, private val giftCards: GiftCardsApi, private val trade: TradeApi) : SagaStepHandler {
     override val step = SagaStep.RESERVE_STOCK
     override suspend fun execute(saga: SagaState): StepResult =
         when (val r = inventory.reserve(saga.organizationId, saga.id, saga.lines.map { StockLine(it.sku, it.quantity) })) {
@@ -33,6 +34,7 @@ class ReserveStockHandler(private val inventory: InventoryApi, private val carts
         inventory.release(saga.organizationId, saga.id)
         promotions.release(saga.organizationId, saga.id)
         giftCards.release(saga.organizationId, saga.id)
+        trade.release(saga.organizationId, saga.id)
         carts.reopen(saga.organizationId, saga.id)
         return StepResult.Done
     }
@@ -76,7 +78,7 @@ class ChargePaymentHandler(private val orders: OrdersApi, private val payments: 
 class CreateShipmentHandler(private val orders: OrdersApi, private val shipping: ShippingApi) : SagaStepHandler {
     override val step = SagaStep.CREATE_SHIPMENT
     override suspend fun execute(saga: SagaState): StepResult {
-        if (saga.tender != null) return StepResult.Done   // en el mostrador el comprador se lleva la compra
+        if (saga.tender?.atCounter == true) return StepResult.Done   // en el mostrador el comprador se lleva la compra
         val order = orders.summary(saga.organizationId, saga.id) ?: return StepResult.Retry("order_missing")
         val a = saga.address
         shipping.create(saga.organizationId, saga.id, order.id, ShippingAddress(a.recipient, a.line1, a.city, a.postalCode, a.country))

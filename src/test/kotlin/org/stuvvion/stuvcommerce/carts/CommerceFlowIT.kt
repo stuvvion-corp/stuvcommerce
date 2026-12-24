@@ -1,5 +1,8 @@
 package org.stuvvion.stuvcommerce.carts
 
+import org.stuvvion.stuvcommerce.customers.domain.model.TradeAccount
+import org.stuvvion.stuvcommerce.customers.adapter.output.persistence.R2dbcTradeRepository
+import org.stuvvion.stuvcommerce.customers.application.service.TradeService
 import org.stuvvion.stuvcommerce.shared.domain.Tender
 import org.stuvvion.stuvcommerce.saga.application.port.input.PosQuoteCommand
 import org.stuvvion.stuvcommerce.saga.application.port.input.PosSaleCommand
@@ -151,6 +154,7 @@ class CommerceFlowIT {
     private val shipping = ShippingService(R2dbcShipmentRepository(db), R2dbcShippingRateRepository(db), clock)
     private val discounts = DiscountService(R2dbcDiscountRepository(db), tx, clock)
     private val giftCards = GiftCardService(R2dbcGiftCardRepository(db), tx, clock)
+    private val trade by lazy { TradeService(R2dbcTradeRepository(db), R2dbcCustomerRepository(db), tx, clock) }
     private class RecordingMail : MailSender {
         override val configured = true
         val sent = mutableListOf<Mail>()
@@ -187,11 +191,11 @@ class CommerceFlowIT {
     private val sagas = R2dbcSagaRepository(db)
     private val orchestrator = SagaOrchestrator(
         sagas,
-        listOf(ReserveStockHandler(inventory, carts, discounts, giftCards), CreateOrderHandler(orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
+        listOf(ReserveStockHandler(inventory, carts, discounts, giftCards, trade), CreateOrderHandler(orders), ChargePaymentHandler(orders, payments), CreateShipmentHandler(orders, shipping), FinalizeHandler(inventory, orders, carts, customers)),
         RecordingOutbox(), tx, clock, RetryPolicy(2, Duration.ofSeconds(2), Duration.ofSeconds(30)), Duration.ofSeconds(60),
     )
-    private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, catalog, discounts, CheckoutPricer(shipping, discounts, giftCards), invoicing, tx, clock, giftCards)
-    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, invoicing, tx, clock, giftCards)
+    private val checkout = CheckoutService(sagas, orchestrator, gate, orders, payments, carts, customers, catalog, discounts, CheckoutPricer(shipping, discounts, giftCards), invoicing, tx, clock, giftCards, trade)
+    private val fulfillment = FulfillmentService(R2dbcOrderRepository(db), shipping, payments, inventory, notifications, invoicing, tx, clock, giftCards, trade)
     private val resolution = PaymentResolutionService(payments, paymentRepo, gateway, gateway, checkout, clock)
 
     private val org = UUID.randomUUID()
@@ -372,6 +376,35 @@ class CommerceFlowIT {
         assertFailsWith<ConflictException> { checkout.sell(sale.copy(idempotencyKey = "pos-key-0002", expectedTotalCents = 1)) }
         fulfillment.refund(org, order.id, true)
         assertEquals(10, inventory.get(org, "CAFE").onHand)
+    }
+
+    @Test fun `a business customer gets their discount and buys on credit up to the limit until it is paid`() = runBlocking<Unit> {
+        product(stock = 30)
+        val session = register()
+        val id = session.customer.id
+        trade.save(org, TradeAccount(id, "Ferretería Andina", 10, 30, 3000, "usd"))
+        val shopper = Shopper(org, id, session.token)
+        val cart = cartWith(shopper = shopper)
+        val quote = checkout.quote(QuoteCommand(org, cart, session.token, null, null, null, null, null))
+        assertEquals(Triple(1800L, 10, 3000L), Triple(quote.totalCents, quote.tradeDiscountPercent, quote.creditAvailableCents))
+
+        val charges = gateway.charges.size
+        val done = checkout.startFromCart(buy(cart, pay = "", total = 1800, token = session.token).copy(onAccount = true))
+        assertEquals("COMPLETED", done.status)
+        assertEquals(charges, gateway.charges.size)
+        assertEquals(Tender.ACCOUNT, orders.get(org, done.orderId!!).tender)
+        assertEquals(1800, trade.statement(org, id).owedCents)
+        // 1800 + 1800 pasa del cupo de 3000.
+        val second = cartWith(shopper = shopper)
+        assertFailsWith<ConflictException> { checkout.startFromCart(buy(second, pay = "", total = 1800, token = session.token).copy(onAccount = true)) }
+        // Vencido sin pagar: no hay más crédito.
+        clock.advance(Duration.ofDays(31))
+        assertEquals(0, trade.terms(org, id)!!.creditAvailableCents)
+        val charge = trade.statement(org, id).charges.single()
+        trade.settle(org, charge.ref)
+        assertEquals(3000, trade.terms(org, id)!!.creditAvailableCents)
+        // Un invitado no puede comprar a crédito.
+        assertFailsWith<ConflictException> { checkout.startFromCart(buy(cartWith(), pay = "").copy(onAccount = true)) }
     }
 
     @Test fun `two tabs paying the same cart at once charge it once`() = runBlocking<Unit> {
