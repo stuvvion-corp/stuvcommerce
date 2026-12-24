@@ -125,6 +125,7 @@ class SecurityConfig {
             .authorizeExchange {
                 it.pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
                     .pathMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
+                    .pathMatchers(HttpMethod.GET, "/media/*/*").permitAll() // fotos de las tiendas
                     .pathMatchers(HttpMethod.POST, "/webhooks/nuvei/*").permitAll() // la autenticidad la da la firma del aviso
                     .anyExchange().denyAll()
             }.build()

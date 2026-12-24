@@ -2,6 +2,7 @@ package org.stuvvion.stuvcommerce.invoicing.adapter.output.einvoicing
 
 import java.math.BigDecimal
 import java.time.Duration
+import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -15,6 +16,7 @@ import org.stuvvion.stuvcommerce.invoicing.application.port.output.InvoiceIssuer
 import org.stuvvion.stuvcommerce.invoicing.application.port.output.InvoicingRefused
 import org.stuvvion.stuvcommerce.invoicing.application.port.output.InvoicingUnavailable
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceRequest
+import org.stuvvion.stuvcommerce.invoicing.domain.model.SupportDocument
 import org.stuvvion.stuvcommerce.invoicing.domain.model.VAT_RATES
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
@@ -33,15 +35,33 @@ class EinvoicingHttpIssuer(private val http: WebClient, private val tokens: Orga
         val body = mapOf(
             "emissionPointId" to emissionPointId.toString(),
             "issueDate" to request.issueDate.toString(),
-            "buyer" to with(request.buyer) { mapOf("idType" to idType, "id" to idNumber, "name" to name, "address" to address, "email" to email) },
-            "lines" to request.lines.map {
-                mapOf("mainCode" to it.code, "description" to it.description, "quantity" to it.quantity, "unitPrice" to it.unitPrice, "discount" to it.discount, "vat" to VAT_RATES.getValue(request.vatPercent))
-            },
+            "buyer" to buyer(request),
+            "lines" to lines(request),
             // 19: tarjeta de crédito (tabla de formas de pago del SRI).
             "payments" to listOf(mapOf("method" to "19", "total" to total)),
         )
+        return post(organizationId, "/api/v1/invoices", idempotencyKey, body)
+    }
+
+    override suspend fun creditNote(organizationId: UUID, emissionPointId: UUID, idempotencyKey: String, issueDate: LocalDate, support: SupportDocument, request: InvoiceRequest): Emission =
+        // Los comprobantes derivados reciben los datos dentro de `data`.
+        post(organizationId, "/api/v1/credit-notes", idempotencyKey, mapOf(
+            "emissionPointId" to emissionPointId.toString(),
+            "data" to mapOf(
+                "issueDate" to issueDate.toString(), "buyer" to buyer(request), "lines" to lines(request), "reason" to "Reembolso del pedido",
+                "support" to mapOf("docCode" to "01", "number" to support.number, "issueDate" to support.issueDate.toString()),
+            ),
+        ))
+
+    private fun buyer(request: InvoiceRequest) = with(request.buyer) { mapOf("idType" to idType, "id" to idNumber, "name" to name, "address" to address, "email" to email) }
+
+    private fun lines(request: InvoiceRequest) = request.lines.map {
+        mapOf("mainCode" to it.code, "description" to it.description, "quantity" to it.quantity, "unitPrice" to it.unitPrice, "discount" to it.discount, "vat" to VAT_RATES.getValue(request.vatPercent))
+    }
+
+    private suspend fun post(organizationId: UUID, path: String, idempotencyKey: String, body: Any): Emission {
         val token = tokens.tokenFor(organizationId)
-        return emission(call { http.post().uri("/api/v1/invoices").headers { it.setBearerAuth(token); it.set("Idempotency-Key", idempotencyKey) }.contentType(MediaType.APPLICATION_JSON).bodyValue(body) })
+        return emission(call { http.post().uri(path).headers { it.setBearerAuth(token); it.set("Idempotency-Key", idempotencyKey) }.contentType(MediaType.APPLICATION_JSON).bodyValue(body) })
     }
 
     override suspend fun status(organizationId: UUID, externalId: UUID): Emission = emission(get(organizationId, "/api/v1/invoices/{id}", externalId))

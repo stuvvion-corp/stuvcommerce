@@ -4,7 +4,7 @@ Regla única: **un módulo solo conoce el paquete `api` de otro**. ArchUnit lo h
 
 | Módulo | Hoy | Dueño de | Expone (`api`) | Consume | Notas |
 |---|---|---|---|---|---|
-| `catalog` | ✔ | producto, variantes, categorías | `CatalogApi` (precio y datos de venta por SKU) | `entitlements`, `inventory` | Las fotos son URL https: no se almacenan aquí |
+| `catalog` | ✔ | producto, variantes, categorías | `CatalogApi` (precio y datos de venta por SKU) | `entitlements`, `inventory` | Guarda en S3 las fotos que suben los comercios (`commerce/{organización}/`, bucket privado, `GET /media/{organización}/{archivo}` la entrega desde el bucket); también acepta direcciones https externas |
 | `promotions` | ✔ | códigos de descuento y sus usos | `PromotionsApi` | — | Un uso por compra; se devuelve si la compra falla |
 | `pricing` | ✘ | listas de precio | `PricingApi` | `catalog` | El cliente nunca envía precios |
 | `inventory` | ✔ | stock, reservas, (futuro: almacenes, movimientos) | `InventoryApi` (reservar/liberar/confirmar) | — | Reserva atómica; `CHECK` en BD |

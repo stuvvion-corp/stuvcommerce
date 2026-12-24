@@ -43,7 +43,7 @@ class StuvcommerceApplicationTests {
         File("build/openapi").mkdirs(); File("build/openapi/stuvcommerce.json").writeText(json)
         for (path in listOf("/api/v1/admin/stores", "/api/v1/admin/stores/{id}", "/store/v1/store", "/api/v1/admin/products", "/store/v1/checkouts",
             "/store/v1/carts/{cartId}/checkout", "/store/v1/customers", "/api/v1/admin/customers", "/api/v1/admin/payments/nuvei", "/api/v1/admin/observability/overview", "/webhooks/nuvei/{organizationId}", "/store/v1/products/{slug}", "/store/v1/categories", "/store/v1/carts/{cartId}/quote",
-            "/api/v1/admin/categories", "/api/v1/admin/shipping-rates", "/api/v1/admin/discounts", "/api/v1/admin/orders/{id}/shipment", "/api/v1/admin/orders/{id}/refund", "/api/v1/admin/mail-settings")) {
+            "/api/v1/admin/categories", "/api/v1/admin/shipping-rates", "/api/v1/admin/discounts", "/api/v1/admin/orders/{id}/shipment", "/api/v1/admin/orders/{id}/refund", "/api/v1/admin/mail-settings", "/api/v1/admin/photos")) {
             assertTrue(json.contains("\"$path\""), "OpenAPI is missing $path")
         }
     }
@@ -59,6 +59,17 @@ class StuvcommerceApplicationTests {
         client.options().uri("/api/v1/admin/stores")
             .header("Origin", "https://evil.example.com").header("Access-Control-Request-Method", "POST")
             .exchange().expectStatus().isForbidden
+    }
+
+    /** Las fotos se ven sin sesión; subirlas la exige, y sin bucket configurado responde 503. */
+    @Test
+    fun `photos are public to read and owner only to upload`() {
+        val client = WebTestClient.bindToApplicationContext(context).apply(SecurityMockServerConfigurers.springSecurity()).configureClient().build()
+        val photo = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0)
+        client.post().uri("/api/v1/admin/photos").header("Content-Type", "image/jpeg").bodyValue(photo).exchange().expectStatus().isUnauthorized
+        client.get().uri("/media/${UUID.randomUUID()}/${UUID.randomUUID()}.jpg").exchange().expectStatus().isNotFound
+        client.mutateWith(mockJwt().jwt { it.claim("org_id", UUID.randomUUID().toString()).claim("role", "OWNER") })
+            .post().uri("/api/v1/admin/photos").header("Content-Type", "image/jpeg").bodyValue(photo).exchange().expectStatus().isEqualTo(503)
     }
 
     /** La API de la tienda por HTTP con la seguridad real: clave de tienda, sesión del comprador y errores. */

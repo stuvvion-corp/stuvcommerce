@@ -13,6 +13,7 @@ import org.springframework.web.server.ServerWebInputException
 import org.stuvvion.stuvcommerce.shared.adapter.input.web.dto.ErrorResponse
 import org.stuvvion.stuvcommerce.shared.domain.ConflictException
 import org.stuvvion.stuvcommerce.shared.domain.EntitlementException
+import org.stuvvion.stuvcommerce.shared.domain.UnavailableException
 import org.stuvvion.stuvcommerce.shared.domain.ForbiddenOperationException
 import org.stuvvion.stuvcommerce.shared.domain.InvalidInputException
 import org.stuvvion.stuvcommerce.shared.domain.NotFoundException
@@ -40,6 +41,7 @@ class ApiExceptionHandler {
     @ExceptionHandler(UnauthenticatedException::class) fun un(e: UnauthenticatedException, ex: ServerWebExchange) = r(ex, HttpStatus.UNAUTHORIZED, "unauthenticated", e.message ?: "sign in required")
     @ExceptionHandler(ForbiddenOperationException::class) fun fo(e: ForbiddenOperationException, ex: ServerWebExchange) = r(ex, HttpStatus.FORBIDDEN, "forbidden", e.message ?: "forbidden")
     @ExceptionHandler(EntitlementException::class) fun en(e: EntitlementException, ex: ServerWebExchange) = r(ex, HttpStatus.PAYMENT_REQUIRED, "subscription_required", e.message ?: "subscription does not allow this")
+    @ExceptionHandler(UnavailableException::class) fun off(e: UnavailableException, ex: ServerWebExchange) = r(ex, HttpStatus.SERVICE_UNAVAILABLE, "unavailable", e.message ?: "unavailable")
     @ExceptionHandler(WebExchangeBindException::class) fun bind(e: WebExchangeBindException, ex: ServerWebExchange) =
         r(ex, HttpStatus.BAD_REQUEST, "invalid_input", e.fieldErrors.joinToString("; ") { "${it.field}: ${it.defaultMessage}" })
     @ExceptionHandler(ServerWebInputException::class) fun input(e: ServerWebInputException, ex: ServerWebExchange) = r(ex, HttpStatus.BAD_REQUEST, "invalid_input", "malformed request")

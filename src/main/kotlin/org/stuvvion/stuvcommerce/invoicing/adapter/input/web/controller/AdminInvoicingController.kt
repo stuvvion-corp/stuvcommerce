@@ -5,6 +5,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.*
 import org.stuvvion.stuvcommerce.invoicing.application.port.input.EmissionPointOption
 import org.stuvvion.stuvcommerce.invoicing.application.port.input.ManageInvoicing
+import org.stuvvion.stuvcommerce.invoicing.domain.model.CreditStatus
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceDocument
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoicingSettings
 import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.organizationId
@@ -12,10 +13,16 @@ import org.stuvvion.stuvcommerce.shared.adapter.input.web.security.requireOwner
 
 data class InvoicingSettingsRequest(val enabled: Boolean, val emissionPointId: UUID? = null, val vatPercent: Int = 15)
 data class InvoicingSettingsResponse(val available: Boolean, val enabled: Boolean, val emissionPointId: UUID?, val vatPercent: Int)
-/** `status`: PENDING, SENT (esperando al SRI), AUTHORIZED, REJECTED o CANCELLED. `creditNoteNeeded`: se reembolsó y hay que emitir la nota de crédito en Facturación. */
-data class OrderInvoiceResponse(val status: String, val accessKey: String?, val error: String?, val creditNoteNeeded: Boolean)
+/** `status`: PENDING, SENT (esperando al SRI), AUTHORIZED, REJECTED o CANCELLED. `creditNoteNeeded`: se reembolsó y falta la nota de crédito.
+ *  `creditNoteStatus`: SENT, AUTHORIZED, REJECTED o MANUAL (la resuelve el comercio); null si aún no se envió o no hace falta. */
+data class OrderInvoiceResponse(
+    val status: String, val accessKey: String?, val error: String?, val creditNoteNeeded: Boolean,
+    val creditNoteStatus: String? = null, val creditNoteAccessKey: String? = null, val creditNoteError: String? = null,
+)
 
-private fun InvoiceDocument.toResponse() = OrderInvoiceResponse(status.name, accessKey, error, creditNoteNeeded)
+private fun InvoiceDocument.toResponse() = OrderInvoiceResponse(
+    status.name, accessKey, error, creditNoteNeeded && credit.status != CreditStatus.AUTHORIZED, credit.status?.name, credit.accessKey, credit.error,
+)
 
 /** Factura electrónica de los pedidos: ajustes del comercio y estado de cada factura. */
 @RestController

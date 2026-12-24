@@ -8,12 +8,15 @@ import org.stuvvion.stuvcommerce.invoicing.application.port.output.InvoiceIssuer
 import org.stuvvion.stuvcommerce.invoicing.application.port.output.InvoicingUnavailable
 import org.stuvvion.stuvcommerce.invoicing.application.service.InvoicingService
 import org.stuvvion.stuvcommerce.invoicing.adapter.output.persistence.R2dbcInvoicingRepository
+import org.stuvvion.stuvcommerce.invoicing.domain.model.CreditStatus
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceRequest
+import org.stuvvion.stuvcommerce.invoicing.domain.model.SupportDocument
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoiceStatus
 import org.stuvvion.stuvcommerce.invoicing.domain.model.InvoicingSettings
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Duration
+import java.time.LocalDate
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -155,12 +158,17 @@ class CommerceFlowIT {
         val emitted = mutableListOf<Pair<String, InvoiceRequest>>()
         var outcome = Emission.Outcome.IN_PROGRESS
         var down = false
+        val credited = mutableListOf<Triple<String, SupportDocument, InvoiceRequest>>()
+        override suspend fun creditNote(organizationId: UUID, emissionPointId: UUID, idempotencyKey: String, issueDate: LocalDate, support: SupportDocument, request: InvoiceRequest): Emission {
+            credited += Triple(idempotencyKey, support, request)
+            return Emission(UUID.randomUUID(), KEY, outcome, null)
+        }
         override suspend fun emit(organizationId: UUID, emissionPointId: UUID, idempotencyKey: String, request: InvoiceRequest): Emission {
             if (down) throw InvoicingUnavailable("einvoicing_http_503")
             emitted += idempotencyKey to request
-            return Emission(UUID.randomUUID(), "1".repeat(49), outcome, null)
+            return Emission(UUID.randomUUID(), KEY, outcome, null)
         }
-        override suspend fun status(organizationId: UUID, externalId: UUID) = Emission(externalId, "1".repeat(49), outcome, if (outcome == Emission.Outcome.REJECTED) "RECHAZADA" else null)
+        override suspend fun status(organizationId: UUID, externalId: UUID) = Emission(externalId, KEY, outcome, if (outcome == Emission.Outcome.REJECTED) "RECHAZADA" else null)
         override suspend fun emissionPoints(organizationId: UUID) = listOf(EmissionPointOption(POINT, "Mi tienda · 001-001"))
     }
     private val invoices = FakeInvoices()
@@ -239,7 +247,7 @@ class CommerceFlowIT {
         assertEquals(0, left)
     }
 
-    @Test fun `each paid order gets its invoice, and a refund after it asks for a credit note`() = runBlocking<Unit> {
+    @Test fun `each paid order gets its invoice, and a refund after it issues the credit note`() = runBlocking<Unit> {
         product(stock = 30)
         val billing = BuyerTaxData(TaxIdType.CEDULA, "1710034065", "Ana Pérez")
         suspend fun process() { clock.advance(Duration.ofMinutes(20)); invoicing.processDue(1000) }
@@ -274,9 +282,18 @@ class CommerceFlowIT {
         process()
         val done = invoicing.document(org, big)
         assertEquals(InvoiceStatus.AUTHORIZED, done.status)
-        assertNull(done.request)
         fulfillment.refund(org, big, false)
         assertTrue(invoicing.document(org, big).creditNoteNeeded)
+        process()
+        val (key, support, credited) = invoices.credited.single { it.first.startsWith("sc-cn-$big") }
+        assertEquals("sc-cn-$big-0", key)
+        assertEquals(SupportDocument("001-001-000000007", LocalDate.of(2026, 12, 23)), support)
+        assertEquals(6000L, credited.totalCents)
+        val after = invoicing.document(org, big)
+        assertEquals(CreditStatus.AUTHORIZED, after.credit.status)
+        assertNull(after.request)
+        process()
+        assertEquals(1, invoices.credited.count { it.first.startsWith("sc-cn-$big") })
     }
 
     @Test fun `a refund before sending cancels the invoice and a rejected one is retried as a new emission`() = runBlocking<Unit> {
@@ -571,6 +588,8 @@ class CommerceFlowIT {
     }
 
     companion object {
+        /** Clave de acceso con fecha 23/12/2026 y número 001-001-000000007. */
+        val KEY = "23122026" + "01" + "1790012345001" + "1" + "001001" + "000000007" + "12345678" + "1" + "1"
         private val POINT: UUID = UUID.randomUUID()
         private val dbh = TestDatabase.start("postgres:17-alpine").migrate()
         private val db = DatabaseClient.create(dbh.connectionFactory)

@@ -4,6 +4,12 @@
     "title": "OpenAPI definition",
     "version": "v0"
   },
+  "servers": [
+    {
+      "url": "",
+      "description": "Generated server url"
+    }
+  ],
   "paths": {
     "/store/v1/customers/me/addresses/{id}": {
       "put": {
@@ -1357,6 +1363,26 @@
         }
       }
     },
+    "/api/v1/admin/photos": {
+      "post": {
+        "tags": [
+          "photo-controller"
+        ],
+        "operationId": "upload",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedPhotoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/payments/{id}/resolve": {
       "post": {
         "tags": [
@@ -2123,6 +2149,79 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/CartResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/{organizationId}/{file}": {
+      "get": {
+        "tags": [
+          "photo-controller"
+        ],
+        "operationId": "download",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "short": {
+                        "type": "integer",
+                        "format": "int32"
+                      },
+                      "char": {
+                        "type": "string"
+                      },
+                      "int": {
+                        "type": "integer",
+                        "format": "int32"
+                      },
+                      "long": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "float": {
+                        "type": "number",
+                        "format": "float"
+                      },
+                      "double": {
+                        "type": "number",
+                        "format": "double"
+                      },
+                      "direct": {
+                        "type": "boolean"
+                      },
+                      "readOnly": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -4322,6 +4421,14 @@
           }
         }
       },
+      "UploadedPhotoResponse": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
+      },
       "ResolvePaymentRequest": {
         "type": "object",
         "properties": {
@@ -4409,6 +4516,24 @@
           },
           "creditNoteNeeded": {
             "type": "boolean"
+          },
+          "creditNoteStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creditNoteAccessKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creditNoteError": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
