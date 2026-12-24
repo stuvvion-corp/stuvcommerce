@@ -17,7 +17,7 @@ async function attempt<T>(run: () => Promise<T>, conflict: string): Promise<Resu
             await forgetCustomer(); await forgetCart();
             return { ok: false, error: 'Tu sesión venció. Inténtalo otra vez o entra de nuevo.' };
         }
-        if (e instanceof StoreError && e.status === 409) return { ok: false, error: e.message.startsWith('price_changed') ? 'Algún precio cambió. Revisa el total y vuelve a pagar.' : e.message.startsWith('discount_') ? 'El código de descuento ya no se puede usar. Quítalo para continuar.' : conflict };
+        if (e instanceof StoreError && e.status === 409) return { ok: false, error: e.message.startsWith('price_changed') ? 'Algún precio cambió. Revisa el total y vuelve a pagar.' : e.message.startsWith('discount_') ? 'El código de descuento ya no se puede usar. Quítalo para continuar.' : e.message.startsWith('gift_card_') ? 'La tarjeta regalo cambió. Revisa el total o quítala.' : e.message.startsWith('credit_') ? 'Tu crédito no alcanza para esta compra. Paga con tarjeta.' : conflict };
         if (e instanceof StoreError && e.status === 404) return { ok: false, error: 'Este producto ya no está a la venta.' };
         if (e instanceof StoreError && e.status === 400) return { ok: false, error: 'Revisa los datos: hay alguno que no es válido.' };
         console.error('StuvCommerce:', e);

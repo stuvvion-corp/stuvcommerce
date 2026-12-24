@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getProducts, getStore } from '@/lib/store';
 import { formatPrice } from '@/lib/format';
+import { Approx } from './approx';
 
 const SORTS = [['NEWEST', 'Más nuevos'], ['PRICE_ASC', 'Precio: de menor a mayor'], ['PRICE_DESC', 'Precio: de mayor a menor'], ['NAME', 'Nombre']] as const;
 
@@ -29,6 +30,7 @@ export async function ProductList({ path, category, params }: { path: string; ca
                             <h3>{p.name}</h3>
                             <p>
                                 {p.maxPriceCents > p.priceCents && 'Desde '}{formatPrice(p.priceCents, p.currency, locale)}
+                                <Approx cents={p.priceCents} locale={locale} />
                                 {p.compareAtCents && <> <s>{formatPrice(p.compareAtCents, p.currency, locale)}</s></>}
                                 {!p.available && <span className="muted"> · Agotado</span>}
                             </p>

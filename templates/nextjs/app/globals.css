@@ -19,6 +19,8 @@ s, .muted { color: var(--muted); font-weight: 400; }
 header.site { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; padding: 1rem max(1.25rem, calc((100% - 73.5rem) / 2)); border-bottom: 1px solid var(--line); }
 header.site a { text-decoration: none; }
 header.site form { flex: 1; max-width: 28rem; margin-left: auto; }
+header.site form.currency { flex: none; display: flex; gap: 0.5rem; margin-left: 0; }
+header.site form.currency select { width: auto; }
 header.site nav { display: flex; gap: 1.5rem; flex-basis: 100%; overflow-x: auto; }
 .brand { font-size: 1.25rem; font-weight: 700; }
 .cart-link { display: flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; }

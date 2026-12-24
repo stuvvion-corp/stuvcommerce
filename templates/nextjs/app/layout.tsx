@@ -3,6 +3,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { currentCart } from '@/lib/cart';
 import { getCategories, getStore } from '@/lib/store';
+import { chooseCurrency } from './currency-action';
+import { displayCurrency } from '@/lib/currency';
 import './globals.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -13,12 +15,20 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: { children: ReactNode }) {
     const [store, categories, cart] = await Promise.all([getStore(), getCategories(), currentCart().catch(() => null)]);
     const count = cart?.itemCount ?? 0;
+    const currencies = Object.keys(store.displayRates ?? {});
+    const display = currencies.length ? await displayCurrency() : null;
     return (
         <html lang={store.locale.slice(0, 2)}>
             <body>
                 <header className="site">
                     <Link href="/" className="brand">{store.name}</Link>
                     <form action="/" role="search"><input type="search" name="buscar" placeholder="Buscar productos" aria-label="Buscar productos" /></form>
+                    {currencies.length > 0 && (
+                        <form action={chooseCurrency} className="currency" key={display?.currency ?? store.currency}>
+                            <select name="moneda" defaultValue={display?.currency ?? ''} aria-label="Ver precios en"><option value="">{store.currency}</option>{currencies.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+                            <button className="quiet">Ver</button>
+                        </form>
+                    )}
                     <Link href="/cuenta" className="cart-link">Mi cuenta</Link>
                     <Link href="/carrito" className="cart-link">Carrito{count > 0 && <span className="count" aria-label={`${count} productos`}>{count}</span>}</Link>
                     {categories.length > 0 && (

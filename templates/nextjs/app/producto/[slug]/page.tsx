@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { Approx } from '@/components/approx';
 import { ProductBuyer } from '@/components/product-buyer';
+import { displayCurrency } from '@/lib/currency';
 import { getProduct, getStore } from '@/lib/store';
 
 type Props = { params: Promise<{ slug: string }> };
@@ -15,7 +17,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ProductPage({ params }: Props) {
-    const [product, { locale }] = await Promise.all([find(params), getStore()]);
+    const [product, { locale }, display] = await Promise.all([find(params), getStore(), displayCurrency()]);
+    const lowest = Math.min(...product.variants.map((v) => v.priceCents));
     const structured = {
         '@context': 'https://schema.org', '@type': 'Product', name: product.name, description: product.description || undefined, image: product.images.map((i) => i.url),
         brand: product.brand ? { '@type': 'Brand', name: product.brand } : undefined,
@@ -26,6 +29,7 @@ export default async function ProductPage({ params }: Props) {
     return (
         <>
             <ProductBuyer product={product} locale={locale} />
+            {display && <p>En otra moneda, desde<Approx cents={lowest} locale={locale} />. El cobro es en {product.currency}.</p>}
             <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structured).replace(/</g, '\\u003c') }} />
         </>
     );
