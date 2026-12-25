@@ -8,6 +8,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
+import org.stuvvion.stuvcommerce.invoicing.domain.model.sriPaymentMethod
 import org.stuvvion.stuvcommerce.invoicing.api.BuyerTaxData
 import org.stuvvion.stuvcommerce.invoicing.api.InvoiceOffer
 import org.stuvvion.stuvcommerce.invoicing.api.InvoicingApi
@@ -81,7 +82,7 @@ class InvoicingService(private val repo: InvoicingRepository, private val issuer
         if (order.totalCents <= 0) return
         val to = if (buyer == null) InvoiceBuyer(CONSUMER_FINAL, "9999999999999", "CONSUMIDOR FINAL", null, order.email)
         else InvoiceBuyer(buyer.idType.sriCode, buyer.idNumber, buyer.name, buyer.address, order.email)
-        val request = InvoiceRequest(LocalDate.now(clock.withZone(ECUADOR)), to, InvoiceLines.of(order, settings.vatPercent), settings.vatPercent, order.totalCents)
+        val request = InvoiceRequest(LocalDate.now(clock.withZone(ECUADOR)), to, InvoiceLines.of(order, settings.vatPercent), settings.vatPercent, order.totalCents, sriPaymentMethod(order.tender))
         repo.enqueue(organizationId, order.orderId, request, now())
     }
 

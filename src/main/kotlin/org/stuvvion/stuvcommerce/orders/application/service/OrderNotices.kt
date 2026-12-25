@@ -14,5 +14,5 @@ internal fun Order.toNotice(shipment: ShipmentView? = null) = OrderNotice(
 ).copy(giftCardCents = charges.giftCardCents)
 
 internal fun Order.toInvoice() = PaidOrder(
-    id, ref, customerEmail, currency, lines.map { InvoiceItem(it.sku, it.name, it.quantity, it.unitCents, it.vatPercent) }, charges.discountCents, charges.shippingCents, totalCents,
+    id, ref, customerEmail, currency, lines.map { InvoiceItem(it.sku, it.name, it.quantity, it.unitCents, it.vatPercent) }, charges.discountCents, charges.shippingCents, totalCents, tender,
 )

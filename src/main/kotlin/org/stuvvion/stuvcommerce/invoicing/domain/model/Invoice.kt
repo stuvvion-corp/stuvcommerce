@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.invoicing.domain.model
 
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -18,7 +19,17 @@ data class InvoiceBuyer(val idType: String, val idNumber: String, val name: Stri
 data class InvoiceLine(val code: String, val description: String, val quantity: Int, val unitPrice: BigDecimal, val discount: BigDecimal, /** null = la tarifa general de la solicitud. */ val vatPercent: Int? = null)
 
 /** Lo que se envía a facturación, salvo el punto de emisión (se toma el vigente al enviar). */
-data class InvoiceRequest(val issueDate: LocalDate, val buyer: InvoiceBuyer, val lines: List<InvoiceLine>, val vatPercent: Int, val totalCents: Long)
+data class InvoiceRequest(val issueDate: LocalDate, val buyer: InvoiceBuyer, val lines: List<InvoiceLine>, val vatPercent: Int, val totalCents: Long, val paymentMethod: String = CARD_PAYMENT)
+
+/** Forma de pago de la tabla del SRI según cómo se cobró: 01 efectivo, 19 tarjeta de crédito, 20 otros con el sistema financiero. */
+fun sriPaymentMethod(tender: Tender?): String = when (tender) {
+    Tender.CASH -> "01"
+    Tender.TRANSFER, Tender.ACCOUNT -> "20"
+    // Datáfono o pasarela en línea.
+    Tender.CARD_TERMINAL, null -> CARD_PAYMENT
+}
+
+private const val CARD_PAYMENT = "19"
 
 /** Estado de la nota de crédito; null: aún no enviada (o no hace falta). MANUAL: el comercio la resuelve en Facturación o en el portal del SRI. */
 enum class CreditStatus { SENT, AUTHORIZED, REJECTED, MANUAL }

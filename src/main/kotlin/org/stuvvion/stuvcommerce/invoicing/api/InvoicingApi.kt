@@ -1,5 +1,6 @@
 package org.stuvvion.stuvcommerce.invoicing.api
 
+import org.stuvvion.stuvcommerce.shared.domain.Tender
 import java.util.UUID
 
 /** Con qué datos quiere su factura el comprador. Sin ellos se emite a consumidor final (solo hasta USD 50). */
@@ -14,6 +15,8 @@ data class InvoiceItem(val code: String, val description: String, val quantity: 
 data class PaidOrder(
     val orderId: UUID, val ref: UUID, val email: String, val currency: String, val items: List<InvoiceItem>,
     val discountCents: Long, val shippingCents: Long, val totalCents: Long,
+    /** Cómo se cobró en el mostrador; null = pasarela en línea. */
+    val tender: Tender? = null,
 )
 
 /** Qué pedirle al comprador: [offered] si la tienda factura, [dataRequired] si no puede ser consumidor final. */

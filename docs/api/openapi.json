@@ -4,12 +4,6 @@
     "title": "OpenAPI definition",
     "version": "v0"
   },
-  "servers": [
-    {
-      "url": "",
-      "description": "Generated server url"
-    }
-  ],
   "paths": {
     "/store/v1/customers/me/addresses/{id}": {
       "put": {
