@@ -37,8 +37,7 @@ class EinvoicingHttpIssuer(private val http: WebClient, private val tokens: Orga
             "issueDate" to request.issueDate.toString(),
             "buyer" to buyer(request),
             "lines" to lines(request),
-            // 19: tarjeta de crédito (tabla de formas de pago del SRI).
-            "payments" to listOf(mapOf("method" to "19", "total" to total)),
+            "payments" to listOf(mapOf("method" to request.paymentMethod, "total" to total)),
         )
         return post(organizationId, "/api/v1/invoices", idempotencyKey, body)
     }
