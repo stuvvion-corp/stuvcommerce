@@ -71,6 +71,8 @@ sealed interface StepResult {
     data object Done : StepResult
     /** Fallo transitorio: se reintenta con backoff. */
     data class Retry(val reason: String) : StepResult
+    /** Se espera a una persona (el comprador pagando): se vuelve a mirar sin gastar reintentos. */
+    data class Wait(val reason: String) : StepResult
     /** Fallo de negocio definitivo: la saga pasa a compensar. */
     data class Fail(val reason: String) : StepResult
 }
@@ -87,6 +89,8 @@ data class RetryPolicy(val maxAttempts: Int, val base: Duration, val cap: Durati
  * Compensar NO es deshacer una transacción: cada paso aplicado tiene una acción inversa de negocio (liberar stock, cancelar pedido, reembolsar…).
  */
 object SagaMachine {
+    private val WAIT: Duration = Duration.ofSeconds(10)
+
     val steps: List<SagaStep> = SagaStep.entries
 
     fun forwardDone(s: SagaState, now: Instant, lease: Duration): SagaState {
@@ -109,6 +113,9 @@ object SagaMachine {
         return if (next == 0) s.copy(cursor = 0, status = SagaStatus.COMPENSATED, attempts = 0, paymentToken = null, nextAttemptAt = now, updatedAt = now)
         else s.copy(cursor = next, attempts = 0, nextAttemptAt = now.plus(lease), updatedAt = now)
     }
+
+    fun wait(s: SagaState, reason: String, now: Instant): SagaState =
+        s.copy(attempts = 0, failureReason = reason, nextAttemptAt = now.plus(WAIT), updatedAt = now)
 
     /** Reintento con backoff exponencial; agotado el máximo la saga NO se abandona ni se da por buena: queda en MANUAL_INTERVENTION. */
     fun retry(s: SagaState, reason: String, now: Instant, policy: RetryPolicy): SagaState {

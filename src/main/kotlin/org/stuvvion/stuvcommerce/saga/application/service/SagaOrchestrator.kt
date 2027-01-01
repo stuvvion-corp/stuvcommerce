@@ -53,15 +53,17 @@ class SagaOrchestrator(
             val next = when (result) {
                 is StepResult.Done -> if (forward) SagaMachine.forwardDone(s, now, lease) else SagaMachine.compensationDone(s, now, lease)
                 is StepResult.Retry -> SagaMachine.retry(s, result.reason, now, policy)
+                is StepResult.Wait -> SagaMachine.wait(s, result.reason, now)
                 // Una compensación nunca "falla definitivamente": se insiste hasta resolverla o escalarla a una persona.
                 is StepResult.Fail -> if (forward) SagaMachine.forwardFailed(s, result.reason, now, lease) else SagaMachine.retry(s, result.reason, now, policy)
             }
-            val outcome = when (result) { is StepResult.Done -> "DONE"; is StepResult.Retry -> "RETRY"; is StepResult.Fail -> "FAILED" }
-            val detail = when (result) { is StepResult.Retry -> result.reason; is StepResult.Fail -> result.reason; else -> null }
+            val outcome = when (result) { is StepResult.Done -> "DONE"; is StepResult.Retry -> "RETRY"; is StepResult.Wait -> "RETRY"; is StepResult.Fail -> "FAILED" }
+            val detail = when (result) { is StepResult.Retry -> result.reason; is StepResult.Wait -> result.reason; is StepResult.Fail -> result.reason; else -> null }
             val saved = tx.inTransaction {
                 val ok = repo.update(next)
                 if (ok) {
-                    repo.appendLog(s.id, step.name, if (forward) "FORWARD" else "COMPENSATE", outcome, detail?.take(300), now)
+                    // Mientras se espera al comprador se mira cada pocos segundos: se anota solo la primera vez.
+                    if (result !is StepResult.Wait || s.failureReason != result.reason) repo.appendLog(s.id, step.name, if (forward) "FORWARD" else "COMPENSATE", outcome, detail?.take(300), now)
                     terminalEvent(next)?.let { (type, payload) -> outbox.append(next.organizationId, next.id, type, payload) }
                 }
                 ok
@@ -69,7 +71,7 @@ class SagaOrchestrator(
             if (!saved) return                       // otra instancia tomó la saga
             s = next.copy(version = s.version + 1)
             // Reintento (o compensación que insiste): se espera el backoff; la recuperación periódica la retomará.
-            if (result is StepResult.Retry || (result is StepResult.Fail && !forward)) return
+            if (result is StepResult.Retry || result is StepResult.Wait || (result is StepResult.Fail && !forward)) return
         }
     }
 

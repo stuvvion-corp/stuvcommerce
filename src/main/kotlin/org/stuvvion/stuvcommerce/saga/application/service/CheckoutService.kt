@@ -228,7 +228,8 @@ class CheckoutService(
             SagaStatus.RUNNING -> "PROCESSING"; SagaStatus.COMPENSATING -> "ROLLING_BACK"; SagaStatus.COMPLETED -> "COMPLETED"
             SagaStatus.COMPENSATED -> "FAILED"; SagaStatus.MANUAL_INTERVENTION -> "UNDER_REVIEW"
         }
-        return CheckoutView(s.id, status, if (s.status == SagaStatus.COMPLETED) null else s.failureReason, if (showOrder) order?.id else null, if (showOrder) order?.totalCents else null, if (showOrder) order?.currency else null)
+        return CheckoutView(s.id, status, if (s.status == SagaStatus.COMPLETED) null else s.failureReason, if (showOrder) order?.id else null, if (showOrder) order?.totalCents else null, if (showOrder) order?.currency else null,
+            if (s.status == SagaStatus.RUNNING) payments.redirectUrl(s.organizationId, s.id) else null)
     }
 
     private fun validate(email: String, currency: String, lines: List<LineRequest>, a: SagaAddress, token: String) {

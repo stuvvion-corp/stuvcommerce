@@ -19,6 +19,8 @@ data class CartCheckoutRequest(
     @field:Valid val address: AddressRequest? = null,
     val savedAddressId: java.util.UUID? = null,
     @field:Size(max = 200) val paymentToken: String = "",   // solo se omite si el total es 0
+    /** Pago con redirección: a dónde vuelve el comprador (https). Sustituye a `paymentToken`. */
+    @field:Size(max = 200) val returnUrl: String = "",
     @field:Min(0) val expectedTotalCents: Long,
     val shippingRateId: java.util.UUID? = null,
     @field:Size(max = 40) val discountCode: String? = null,
@@ -55,6 +57,8 @@ data class CheckoutRequest(
     @field:NotEmpty @field:Size(max = 50) @field:Valid val lines: List<CheckoutLineRequest>,
     @field:Valid val address: AddressRequest,
     @field:Size(max = 200) val paymentToken: String = "",   // solo se omite si el total es 0
+    /** Pago con redirección: a dónde vuelve el comprador (https). Sustituye a `paymentToken`. */
+    @field:Size(max = 200) val returnUrl: String = "",
     val shippingRateId: java.util.UUID? = null,
     @field:Size(max = 40) val discountCode: String? = null,
     @field:Valid val billing: BillingRequest? = null,

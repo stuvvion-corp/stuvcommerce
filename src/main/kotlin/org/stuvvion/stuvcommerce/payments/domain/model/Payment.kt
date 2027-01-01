@@ -10,6 +10,8 @@ data class Payment(
     val id: UUID, val organizationId: UUID, val ref: UUID, val orderId: UUID, val amountCents: Long, val currency: String, val status: PaymentStatus,
     /** true desde justo antes de llamar a la pasarela. PENDING + sent = pudo haberse cobrado. */
     val sent: Boolean, val gatewayRef: String?, val detail: String?, val createdAt: Instant,
+    /** Página donde paga el comprador, si la pasarela cobra fuera de la tienda. */
+    val redirectUrl: String? = null,
 )
 
 /** Estado real de una transacción según la pasarela. */

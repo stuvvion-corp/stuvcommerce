@@ -61,7 +61,11 @@ import org.stuvvion.stuvcommerce.outbox.adapter.input.scheduler.OutboxRelaySched
 import org.stuvvion.stuvcommerce.outbox.adapter.output.persistence.R2dbcOutboxRepository
 import org.stuvvion.stuvcommerce.outbox.adapter.output.publisher.ManagementUsageEventPublisher
 import org.stuvvion.stuvcommerce.outbox.application.service.OutboxService
+import org.stuvvion.stuvcommerce.payments.adapter.output.gateway.ManagementConnectorCatalog
 import org.stuvvion.stuvcommerce.payments.adapter.output.gateway.SandboxPaymentGateway
+import org.stuvvion.stuvcommerce.payments.adapter.output.gateway.StuvpaymentsGateway
+import org.stuvvion.stuvcommerce.payments.application.port.output.IntegrationDirectory
+import org.stuvvion.stuvcommerce.payments.application.service.IntegrationService
 import org.stuvvion.stuvcommerce.payments.adapter.output.nuvei.NuveiPaymentGateway
 import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcNuveiAccountRepository
 import org.stuvvion.stuvcommerce.payments.adapter.output.persistence.R2dbcPaymentHealth
@@ -152,6 +156,8 @@ class CommerceWiringConfig {
         @Value("\${stuvcommerce.payments.credentials-key:}") credentialsKey: String,
         @Value("\${stuvcommerce.payments.nuvei.test-url}") testUrl: String,
         @Value("\${stuvcommerce.payments.nuvei.live-url}") liveUrl: String,
+        @Value("\${stuvcommerce.payments.stuvpayments-url:}") stuvpaymentsUrl: String,
+        tokens: ServiceTokenProvider,
     ): PaymentsBackend {
         val accounts = R2dbcNuveiAccountRepository(db)
         return when (kind) {
@@ -161,7 +167,12 @@ class CommerceWiringConfig {
                 val gateway = NuveiPaymentGateway(paymentWebClient(builder), accounts, cipher, mapOf(NuveiEnvironment.TEST to testUrl, NuveiEnvironment.LIVE to liveUrl), clock)
                 PaymentsBackend(gateway, gateway, NuveiAccountService(accounts, cipher, clock))
             }
-            else -> throw IllegalArgumentException("unknown payment gateway (stuvcommerce.payments.gateway=$kind): use sandbox or nuvei")
+            "stuvpayments" -> {
+                require(stuvpaymentsUrl.startsWith("http")) { "stuvcommerce.payments.stuvpayments-url is required" }
+                val gateway = StuvpaymentsGateway(paymentWebClient(builder), stuvpaymentsUrl, tokens::token)
+                PaymentsBackend(gateway, gateway, NuveiAccountService(accounts, null, clock, gateway::ready), gateway)
+            }
+            else -> throw IllegalArgumentException("unknown payment gateway (stuvcommerce.payments.gateway=$kind): use sandbox, nuvei or stuvpayments")
         }
     }
 
@@ -169,8 +180,10 @@ class CommerceWiringConfig {
     private fun paymentWebClient(builder: WebClient.Builder): WebClient =
         builder.clone().clientConnector(ReactorClientHttpConnector(HttpClient.create().disableRetry(true))).build()
 
-    class PaymentsBackend(val gateway: PaymentGateway, val webhooks: WebhookVerifier, val accounts: NuveiAccountService)
+    class PaymentsBackend(val gateway: PaymentGateway, val webhooks: WebhookVerifier, val accounts: NuveiAccountService, val integrations: IntegrationDirectory? = null)
 
+    @Bean fun integrationService(backend: PaymentsBackend, web: WebClient, tokens: ServiceTokenProvider) =
+        IntegrationService(backend.integrations, ManagementConnectorCatalog(web, tokens::token))
     @Bean fun nuveiAccountService(backend: PaymentsBackend): NuveiAccountService = backend.accounts
     @Bean fun paymentService(backend: PaymentsBackend, db: DatabaseClient, clock: Clock) = PaymentService(backend.gateway, R2dbcPaymentRepository(db), clock)
     @Bean fun paymentResolutionService(backend: PaymentsBackend, payments: PaymentService, checkout: CheckoutService, db: DatabaseClient, clock: Clock) =

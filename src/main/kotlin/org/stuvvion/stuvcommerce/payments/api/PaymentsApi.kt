@@ -12,6 +12,8 @@ sealed interface ChargeResult {
     data class Unavailable(val reason: String) : ChargeResult
     /** Pudo haberse cobrado y aún no se sabe: se consulta o se espera el aviso, pero NUNCA se vuelve a cobrar. */
     data object Unconfirmed : ChargeResult
+    /** El comprador aún no paga en la página de la pasarela: se espera sin gastar reintentos. */
+    data object AwaitingBuyer : ChargeResult
 }
 
 interface PaymentsApi {
@@ -21,6 +23,8 @@ interface PaymentsApi {
     suspend fun charge(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, paymentToken: String, customerEmail: String, taxed: List<TaxedAmount> = emptyList()): ChargeResult
     /** Deja constancia de un cobro hecho en el mostrador, sin pasar por la pasarela. Idempotente por (organización, ref). */
     suspend fun recordOffline(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, method: Tender): ChargeResult
+    /** Dónde paga el comprador, mientras el pago esté sin confirmar. null si se cobra sin salir de la tienda. */
+    suspend fun redirectUrl(organizationId: UUID, ref: UUID): String? = null
     /** Devuelve true si el pago queda reembolsado o nunca se capturó; false si hay que reintentar. */
     suspend fun refund(organizationId: UUID, ref: UUID): Boolean
 }

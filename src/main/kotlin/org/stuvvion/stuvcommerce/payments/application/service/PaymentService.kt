@@ -3,6 +3,7 @@ package org.stuvvion.stuvcommerce.payments.application.service
 import org.stuvvion.stuvcommerce.shared.domain.TaxedAmount
 import org.stuvvion.stuvcommerce.shared.domain.Tender
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import org.stuvvion.stuvcommerce.payments.api.ChargeResult
@@ -35,9 +36,13 @@ class PaymentService(private val gateway: PaymentGateway, private val repo: Paym
             is GatewayOutcome.Captured -> settle(p, PaymentStatus.CAPTURED, o.gatewayRef, null)
             is GatewayOutcome.Declined -> settle(p, PaymentStatus.DECLINED, o.gatewayRef, o.reason)
             is GatewayOutcome.NotProcessed -> { repo.releaseSend(organizationId, p.id, now()); ChargeResult.Unavailable(o.reason) }
+            is GatewayOutcome.Redirect -> { repo.setRedirect(organizationId, p.id, o.gatewayRef, o.url, now()); ChargeResult.AwaitingBuyer }
             is GatewayOutcome.Unknown -> { repo.transition(organizationId, p.id, PaymentStatus.PENDING, PaymentStatus.PENDING, o.gatewayRef, o.reason, now()); ChargeResult.Unconfirmed }
         }
     }
+
+    override suspend fun redirectUrl(organizationId: UUID, ref: UUID): String? =
+        repo.find(organizationId, ref)?.takeIf { it.status == PaymentStatus.PENDING }?.redirectUrl
 
     override suspend fun recordOffline(organizationId: UUID, ref: UUID, orderId: UUID, amountCents: Long, currency: String, method: Tender): ChargeResult {
         val p = repo.insertIfAbsent(organizationId, ref, orderId, amountCents, currency, now())
@@ -70,8 +75,21 @@ class PaymentService(private val gateway: PaymentGateway, private val repo: Paym
     private suspend fun confirm(p: Payment): ChargeResult {
         val current = repo.findById(p.organizationId, p.id)!!
         if (current.status != PaymentStatus.PENDING) return current.asResult()
-        val t = current.gatewayRef?.let { gateway.transaction(p.organizationId, it) } ?: return ChargeResult.Unconfirmed
+        val ref = current.gatewayRef ?: return ChargeResult.Unconfirmed
+        if (current.redirectUrl != null) return awaitBuyer(current, ref)
+        val t = gateway.transaction(p.organizationId, ref) ?: return ChargeResult.Unconfirmed
         return apply(current, t).first.asResult()
+    }
+
+    /** Pasado el plazo se anula el cobro antes de dar la compra por perdida; si el comprador alcanzó a pagar, la consulta lo dice. */
+    private suspend fun awaitBuyer(p: Payment, ref: String): ChargeResult {
+        var t = gateway.transaction(p.organizationId, ref)
+        if ((t == null || t.state == GatewayTransaction.State.PENDING) && now().isAfter(p.createdAt.plus(BUYER_WINDOW))) {
+            gateway.abandon(p.organizationId, ref)
+            t = gateway.transaction(p.organizationId, ref)
+        }
+        if (t == null || t.state == GatewayTransaction.State.PENDING) return ChargeResult.AwaitingBuyer
+        return apply(p, t).first.asResult()
     }
 
     private suspend fun settle(p: Payment, to: PaymentStatus, gatewayRef: String?, detail: String?): ChargeResult {
@@ -79,7 +97,10 @@ class PaymentService(private val gateway: PaymentGateway, private val repo: Paym
         return repo.findById(p.organizationId, p.id)!!.asResult()
     }
 
-    private companion object { const val OFFLINE = "pos:" }
+    private companion object {
+        const val OFFLINE = "pos:"
+        val BUYER_WINDOW: Duration = Duration.ofMinutes(30)
+    }
 
     private fun now(): Instant = clock.instant()
 

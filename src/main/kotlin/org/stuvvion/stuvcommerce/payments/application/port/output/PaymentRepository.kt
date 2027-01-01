@@ -15,6 +15,7 @@ interface PaymentRepository {
     suspend fun claimSend(org: UUID, id: UUID, now: Instant): Boolean
     /** La pasarela no llegó a procesarlo: se podrá volver a enviar. */
     suspend fun releaseSend(org: UUID, id: UUID, now: Instant)
+    suspend fun setRedirect(org: UUID, id: UUID, gatewayRef: String, url: String, now: Instant)
     /** Cambia de estado solo si sigue en [from]; false si otro proceso lo resolvió antes. */
     suspend fun transition(org: UUID, id: UUID, from: PaymentStatus, to: PaymentStatus, gatewayRef: String?, detail: String?, now: Instant): Boolean
 }
