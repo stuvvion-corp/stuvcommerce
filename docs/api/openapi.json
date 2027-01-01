@@ -590,6 +590,46 @@
         }
       }
     },
+    "/api/v1/admin/integrations/{provider}": {
+      "put": {
+        "tags": [
+          "admin-integration-controller"
+        ],
+        "operationId": "save_3",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayIntegration"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/gift-cards/{id}/status": {
       "put": {
         "tags": [
@@ -706,7 +746,7 @@
         "tags": [
           "admin-trade-controller"
         ],
-        "operationId": "save_3",
+        "operationId": "save_4",
         "parameters": [
           {
             "name": "id",
@@ -2858,12 +2898,35 @@
         }
       }
     },
+    "/api/v1/admin/integrations": {
+      "get": {
+        "tags": [
+          "admin-integration-controller"
+        ],
+        "operationId": "list_11",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GatewayIntegration"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/customers": {
       "get": {
         "tags": [
           "admin-customer-controller"
         ],
-        "operationId": "list_11",
+        "operationId": "list_12",
         "parameters": [
           {
             "name": "limit",
@@ -3984,6 +4047,81 @@
           }
         }
       },
+      "IntegrationRequest": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GatewayIntegration": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "callbackUrl": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrationField"
+            }
+          }
+        }
+      },
+      "IntegrationField": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
       "GiftCardStatusRequest": {
         "type": "object",
         "properties": {
@@ -4622,6 +4760,11 @@
             "maxLength": 200,
             "minLength": 0
           },
+          "returnUrl": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
           "shippingRateId": {
             "type": [
               "string",
@@ -4693,6 +4836,12 @@
             "format": "int64"
           },
           "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paymentUrl": {
             "type": [
               "string",
               "null"
@@ -4911,6 +5060,11 @@
             "format": "uuid"
           },
           "paymentToken": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "returnUrl": {
             "type": "string",
             "maxLength": 200,
             "minLength": 0
