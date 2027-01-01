@@ -7,10 +7,10 @@ import org.stuvvion.stuvcommerce.shipping.api.ShippingOption
 import org.stuvvion.stuvcommerce.saga.application.port.input.CheckoutView
 import org.stuvvion.stuvcommerce.saga.application.port.output.StepLogEntry
 
-data class CheckoutResponse(val id: UUID, val status: String, val failureReason: String?, val orderId: UUID?, val totalCents: Long?, val currency: String?)
+data class CheckoutResponse(val id: UUID, val status: String, val failureReason: String?, val orderId: UUID?, val totalCents: Long?, val currency: String?, val paymentUrl: String? = null)
 data class StepLogResponse(val step: String, val direction: String, val outcome: String, val detail: String?, val at: Instant)
 
-fun CheckoutView.toResponse() = CheckoutResponse(id, status, failureReason, orderId, totalCents, currency)
+fun CheckoutView.toResponse() = CheckoutResponse(id, status, failureReason, orderId, totalCents, currency, paymentUrl)
 fun StepLogEntry.toResponse() = StepLogResponse(step, direction, outcome, detail, at)
 
 data class ShippingOptionResponse(val id: UUID, val name: String, val priceCents: Long, val minDays: Int?, val maxDays: Int?)

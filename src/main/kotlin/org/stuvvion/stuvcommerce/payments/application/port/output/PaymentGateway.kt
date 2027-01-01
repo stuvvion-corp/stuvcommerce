@@ -15,9 +15,13 @@ interface PaymentGateway {
     /** Estado real de una transacción; null si no se pudo consultar o no existe. */
     suspend fun transaction(organizationId: UUID, gatewayRef: String): GatewayTransaction?
     suspend fun refund(organizationId: UUID, gatewayRef: String): GatewayRefundOutcome
+    /** Deja de admitir el pago de una compra con redirección que el comprador no terminó. */
+    suspend fun abandon(organizationId: UUID, gatewayRef: String) {}
 }
 
 sealed interface GatewayOutcome {
+    /** El comprador paga en [url] y vuelve; el resultado se consulta con [gatewayRef]. */
+    data class Redirect(val gatewayRef: String, val url: String) : GatewayOutcome
     data class Captured(val gatewayRef: String) : GatewayOutcome
     data class Declined(val reason: String, val gatewayRef: String? = null) : GatewayOutcome
     /** Con certeza no se procesó (no hubo conexión): se puede reenviar. */

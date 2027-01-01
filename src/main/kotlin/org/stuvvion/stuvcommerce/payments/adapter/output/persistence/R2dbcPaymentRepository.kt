@@ -48,6 +48,11 @@ class R2dbcPaymentRepository(private val db: DatabaseClient) : PaymentRepository
             .bind("at", now.utc()).bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
     }
 
+    override suspend fun setRedirect(org: UUID, id: UUID, gatewayRef: String, url: String, now: Instant) {
+        db.sql("UPDATE payments_payment SET gateway_ref = :g, redirect_url = :u, updated_at = :at WHERE org_id = :org AND id = :id AND status = 'PENDING'")
+            .bind("g", gatewayRef).bind("u", url).bind("at", now.utc()).bind("org", org).bind("id", id).fetch().awaitRowsUpdated()
+    }
+
     override suspend fun transition(org: UUID, id: UUID, from: PaymentStatus, to: PaymentStatus, gatewayRef: String?, detail: String?, now: Instant): Boolean =
         db.sql(
             "UPDATE payments_payment SET status = :to, gateway_ref = COALESCE(CAST(:g AS text), gateway_ref), detail = :d, updated_at = :at " +
@@ -59,5 +64,6 @@ class R2dbcPaymentRepository(private val db: DatabaseClient) : PaymentRepository
         get("id", UUID::class.java)!!, get("org_id", UUID::class.java)!!, get("ref", UUID::class.java)!!, get("order_id", UUID::class.java)!!,
         get("amount_cents", Long::class.javaObjectType)!!, get("currency", String::class.java)!!.trim(), PaymentStatus.valueOf(get("status", String::class.java)!!),
         get("sent", Boolean::class.javaObjectType)!!, get("gateway_ref", String::class.java), get("detail", String::class.java), instant("created_at")!!,
+        get("redirect_url", String::class.java),
     )
 }

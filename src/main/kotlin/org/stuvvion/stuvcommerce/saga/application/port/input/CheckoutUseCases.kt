@@ -45,7 +45,7 @@ data class CheckoutQuote(
     val tradeDiscountPercent: Int = 0, val creditAvailableCents: Long? = null, val creditDays: Int = 0,
 )
 
-data class CheckoutView(val id: UUID, val status: String, val failureReason: String?, val orderId: UUID?, val totalCents: Long?, val currency: String?)
+data class CheckoutView(val id: UUID, val status: String, val failureReason: String?, val orderId: UUID?, val totalCents: Long?, val currency: String?, /** Dónde paga el comprador; null si no hay que salir de la tienda. */ val paymentUrl: String? = null)
 
 /** Venta en el mostrador. El cliente es opcional; con [email] la factura le llega por correo. */
 data class PosSaleCommand(

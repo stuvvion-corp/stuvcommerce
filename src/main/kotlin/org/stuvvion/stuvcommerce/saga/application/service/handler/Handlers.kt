@@ -69,6 +69,7 @@ class ChargePaymentHandler(private val orders: OrdersApi, private val payments: 
             is ChargeResult.Declined -> StepResult.Fail("payment_declined")
             is ChargeResult.Unavailable -> StepResult.Retry("payment_gateway_unavailable")
             is ChargeResult.Unconfirmed -> StepResult.Retry("payment_unconfirmed")
+            is ChargeResult.AwaitingBuyer -> StepResult.Wait("awaiting_payment")
         }
     }
     override suspend fun compensate(saga: SagaState): StepResult =

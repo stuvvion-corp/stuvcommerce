@@ -1,5 +1,7 @@
 package org.stuvvion.stuvcommerce.payments.application.port.input
 
+import org.stuvvion.stuvcommerce.payments.domain.model.GatewayIntegration
+import org.stuvvion.stuvcommerce.payments.domain.model.IntegrationSettings
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -37,4 +39,9 @@ enum class WebhookResult { ACCEPTED, REJECTED, RETRY_LATER }
 
 interface HandleNuveiWebhook {
     suspend fun handle(organizationId: UUID, body: String): WebhookResult
+}
+
+interface ManageIntegrations {
+    suspend fun list(organizationId: UUID): List<GatewayIntegration>
+    suspend fun save(organizationId: UUID, provider: String, settings: IntegrationSettings): GatewayIntegration
 }

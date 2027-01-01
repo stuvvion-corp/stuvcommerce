@@ -16,7 +16,10 @@ import org.stuvvion.stuvcommerce.shared.domain.ConflictException
 import org.stuvvion.stuvcommerce.shared.domain.InvalidInputException
 
 /** [cipher] es null cuando el despliegue usa la pasarela simulada: entonces no se aceptan credenciales reales. */
-class NuveiAccountService(private val repo: NuveiAccountRepository, private val cipher: SecretCipher?, private val clock: Clock) : ManageNuveiAccount, QueryPaymentConfig {
+class NuveiAccountService(private val repo: NuveiAccountRepository, private val cipher: SecretCipher?, private val clock: Clock,
+    /** Solo si se cobra a través de STUVVION PAYMENTS: ¿la organización tiene una pasarela encendida? */
+    private val redirectReady: (suspend (UUID) -> Boolean)? = null,
+) : ManageNuveiAccount, QueryPaymentConfig {
 
     override suspend fun account(organizationId: UUID): NuveiAccount? = if (cipher == null) null else repo.find(organizationId)
 
@@ -37,6 +40,7 @@ class NuveiAccountService(private val repo: NuveiAccountRepository, private val 
     }
 
     override suspend fun storefront(organizationId: UUID): StorefrontPaymentConfig? {
+        redirectReady?.let { return if (it(organizationId)) StorefrontPaymentConfig("stuvpayments", null, null, null) else null }
         if (cipher == null) return StorefrontPaymentConfig("sandbox", null, null, null)
         val a = repo.find(organizationId)?.takeIf { it.enabled } ?: return null
         return StorefrontPaymentConfig("nuvei", if (a.environment == NuveiEnvironment.LIVE) "prod" else "stg", a.clientAppCode, a.clientAppKey)

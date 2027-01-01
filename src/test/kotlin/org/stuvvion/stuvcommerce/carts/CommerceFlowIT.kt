@@ -140,11 +140,21 @@ class CommerceFlowIT {
         val charges = mutableListOf<GatewayCharge>()
         var hideTransactions = false
         var loseId = false
+        /** El comprador paga fuera de la tienda; [paid] es lo que la pasarela dice después. */
+        var redirect = false
+        var paid = GatewayTransaction.State.PENDING
+        var abandoned = false
+        override suspend fun abandon(organizationId: UUID, gatewayRef: String) { abandoned = true; if (paid == GatewayTransaction.State.PENDING) paid = GatewayTransaction.State.DECLINED }
         override suspend fun capture(charge: GatewayCharge): GatewayOutcome {
             synchronized(charges) { charges += charge }
+            if (redirect) return GatewayOutcome.Redirect(charge.paymentId.toString(), "https://pagos.example.com/p/${charge.paymentId}")
             return inner.capture(charge).let { if (loseId && it is GatewayOutcome.Unknown) GatewayOutcome.Unknown(it.reason) else it }
         }
-        override suspend fun transaction(organizationId: UUID, gatewayRef: String): GatewayTransaction? = if (hideTransactions) null else inner.transaction(organizationId, gatewayRef)
+        override suspend fun transaction(organizationId: UUID, gatewayRef: String): GatewayTransaction? = when {
+            hideTransactions -> null
+            redirect -> GatewayTransaction(gatewayRef, paid, gatewayRef, charges.last().amountCents, null)
+            else -> inner.transaction(organizationId, gatewayRef)
+        }
         override suspend fun verify(organizationId: UUID, body: String) = WebhookVerification.Authentic(body)
     }
 
@@ -467,6 +477,34 @@ class CommerceFlowIT {
         assertEquals(WebhookResult.ACCEPTED, resolution.handle(org, "sbx_${pending.id}"))      // repetido
         assertEquals("COMPLETED", checkout.get(org, first.id).status)
         assertEquals(1, gateway.charges.size)
+    }
+
+    @Test fun `a buyer who pays outside the store is awaited without using up retries`() = runBlocking<Unit> {
+        product()
+        gateway.redirect = true
+        val first = checkout.startFromCart(buy(cartWith(), pay = "https://tienda.example.com/gracias"))
+        assertEquals("PROCESSING", first.status)
+        assertEquals("https://pagos.example.com/p/${gateway.charges.single().paymentId}", first.paymentUrl)
+        repeat(5) { clock.advance(Duration.ofSeconds(11)); checkout.recoverDue(100) }
+        assertEquals("PROCESSING", checkout.get(org, first.id).status)
+        gateway.paid = GatewayTransaction.State.CAPTURED
+        clock.advance(Duration.ofSeconds(11)); checkout.recoverDue(100)
+        val done = checkout.get(org, first.id)
+        assertEquals("COMPLETED", done.status)
+        assertEquals(null, done.paymentUrl)
+        assertEquals(1, gateway.charges.size)
+    }
+
+    @Test fun `an abandoned payment page is cancelled after its window and the cart reopens`() = runBlocking<Unit> {
+        product()
+        gateway.redirect = true
+        val cart = cartWith()
+        val first = checkout.startFromCart(buy(cart, pay = "https://tienda.example.com/gracias"))
+        clock.advance(Duration.ofMinutes(31))
+        repeat(3) { checkout.recoverDue(100); clock.advance(Duration.ofSeconds(61)) }
+        assertTrue(gateway.abandoned)
+        assertEquals("FAILED", checkout.get(org, first.id).status)
+        assertTrue(carts.get(guest, cart).readyForCheckout)
     }
 
     @Test fun `the owner can declare that an unconfirmed payment never happened`() = runBlocking<Unit> {
